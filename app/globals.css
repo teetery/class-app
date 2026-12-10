@@ -1,0 +1,972 @@
+/* =====================================================================
+   Pitt Accounting Class
+   Design notes: Pitt blue and gold on cool paper. Answers are ruled like
+   ledger lines, and anything that adds up ends in the accountant's double
+   rule (a single line over a double line), which is the one signature
+   motif: the brand mark, the tally total, the attendance code.
+   ===================================================================== */
+
+:root {
+  --ink: #0e1f45;
+  --ink-soft: #46547a;
+  --blue: #003594;
+  --blue-deep: #00255f;
+  --blue-wash: #e6edfa;
+  --gold: #ffb81c;
+  --paper: #f2f5fa;
+  --card: #ffffff;
+  --rule: #cdd5e5;
+  --rule-strong: #7f8cab;
+  --good: #176b42;
+  --good-wash: #e1f2e8;
+  --bad: #a8231b;
+  --bad-wash: #fbe8e6;
+
+  --sans: var(--font-sans), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --serif: var(--font-serif), Georgia, 'Times New Roman', serif;
+  --mono: var(--font-mono), ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --radius: 6px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: var(--blue);
+}
+
+strong {
+  font-weight: 600;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* ---------- Layout ---------- */
+
+.wrap {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+}
+.wrap-narrow {
+  max-width: 560px;
+}
+.wrap-wide {
+  max-width: 1280px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row-wrap {
+  flex-wrap: wrap;
+}
+.spread {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.align-end {
+  align-self: flex-end;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+.small {
+  font-size: 0.875rem;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.sticky-col {
+  position: sticky;
+  top: 16px;
+}
+@media (max-width: 860px) {
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sticky-col {
+    position: static;
+  }
+}
+
+/* ---------- Top bar and brand ---------- */
+
+.topbar {
+  background: var(--card);
+  border-bottom: 1px solid var(--rule);
+}
+.topbar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.who {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+@media (max-width: 560px) {
+  .who {
+    display: none;
+  }
+}
+
+.brand,
+.brand-large {
+  font-family: var(--serif);
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  padding-bottom: 2px;
+  border-bottom: 4px double var(--gold);
+  width: fit-content;
+}
+.brand {
+  font-size: 1.125rem;
+}
+.brand-large {
+  font-size: 1.75rem;
+  margin-bottom: 8px;
+}
+
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 56px;
+}
+
+/* ---------- Type ---------- */
+
+.page-title {
+  font-family: var(--serif);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.005em;
+}
+.section-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.card-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+
+.waiting {
+  text-align: center;
+  padding: 40px 20px;
+  border-style: dashed;
+  border-color: var(--rule-strong);
+  background: transparent;
+}
+.waiting-title {
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.status-line {
+  font-size: 0.9375rem;
+  color: var(--ink-soft);
+}
+.status-good {
+  color: var(--good);
+  font-weight: 500;
+  background: var(--good-wash);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+
+/* ---------- Forms ---------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field > label,
+.fieldset legend {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  gap: 8px;
+}
+.fieldset legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.hint {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 1rem; /* 16px stops iOS zooming into the field */
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+}
+.textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.input:focus,
+.select:focus,
+.textarea:focus {
+  border-color: var(--blue);
+}
+.input-code {
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  letter-spacing: 0.18em;
+  text-align: center;
+}
+.input-number {
+  font-family: var(--mono);
+  font-size: 1.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.input-short {
+  width: 96px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9375rem;
+  min-height: 44px;
+}
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--blue);
+}
+.choice-edit input[type='radio'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--blue);
+  flex: none;
+}
+
+.error {
+  color: var(--bad);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.notice {
+  font-size: 0.9375rem;
+  color: var(--ink);
+  background: var(--blue-wash);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 20px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #fff;
+  background: var(--blue);
+  border: 1px solid var(--blue);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+.btn:hover:not(:disabled) {
+  background: var(--blue-deep);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-block {
+  width: 100%;
+}
+.btn-small {
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 0.9375rem;
+}
+.btn-secondary {
+  color: var(--blue);
+  background: var(--card);
+  border-color: var(--blue);
+}
+.btn-secondary:hover:not(:disabled) {
+  background: var(--blue-wash);
+}
+.btn-quiet {
+  color: var(--blue);
+  background: transparent;
+  border-color: transparent;
+}
+.btn-quiet:hover:not(:disabled) {
+  background: var(--blue-wash);
+}
+.btn-danger-text {
+  color: var(--bad);
+}
+.btn-danger-text:hover:not(:disabled) {
+  background: var(--bad-wash);
+}
+
+/* ---------- Student: the question ---------- */
+
+.question {
+  gap: 20px;
+  border-top: 4px solid var(--blue);
+}
+.q-prompt {
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+/* Answer choices read like ledger lines: ruled rows, not floating buttons. */
+.choices {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 16px;
+  font: inherit;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--ink);
+  background: var(--card);
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-left: 5px solid transparent;
+  cursor: pointer;
+}
+.choice:last-child {
+  border-bottom: 0;
+}
+.choice:hover {
+  background: var(--paper);
+}
+.choice-selected,
+.choice-selected:hover {
+  background: var(--blue-wash);
+  border-left-color: var(--blue);
+  font-weight: 500;
+}
+.choice-mark {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border: 2px solid var(--rule-strong);
+  border-radius: 50%;
+  background: var(--card);
+}
+.choice-selected .choice-mark {
+  border-color: var(--blue);
+  background: radial-gradient(circle, var(--blue) 0 45%, var(--card) 50%);
+}
+
+.saved-note {
+  font-size: 0.9375rem;
+  color: var(--good);
+}
+
+/* ---------- Student: earlier questions ---------- */
+
+.review-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ink);
+}
+.review-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.review-prompt {
+  grid-column: 1 / -1;
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+}
+.review-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+}
+.review-facts dt {
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+.review-facts dd {
+  font-weight: 500;
+}
+.verdict {
+  align-self: end;
+  font-size: 0.875rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.verdict-good {
+  color: var(--good);
+  background: var(--good-wash);
+}
+.verdict-bad {
+  color: var(--bad);
+  background: var(--bad-wash);
+}
+.verdict-neutral,
+.verdict-none {
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+}
+
+/* ---------- Instructor ---------- */
+
+.control-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.code-tag {
+  display: inline-block;
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--ink);
+  background: #fff4d6;
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  padding: 1px 8px;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ink);
+}
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.session-name {
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.qlist {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ink);
+}
+.qrow {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qrow-open {
+  background: var(--blue-wash);
+  margin: 0 -12px;
+  padding: 16px 12px;
+  border-left: 5px solid var(--blue);
+}
+.qrow-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.qrow-num {
+  flex: none;
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--ink-soft);
+  min-width: 2.25rem;
+}
+.qrow-prompt {
+  flex: 1;
+  font-family: var(--serif);
+  font-size: 1.0625rem;
+  white-space: pre-wrap;
+}
+.qrow-meta {
+  padding-left: calc(2.25rem + 12px);
+}
+.qrow-actions {
+  padding-left: calc(2.25rem + 12px);
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .qrow-meta,
+  .qrow-actions {
+    padding-left: 0;
+  }
+}
+
+.chip {
+  flex: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+.chip-draft {
+  color: var(--ink-soft);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+}
+.chip-open {
+  color: #fff;
+  background: var(--good);
+}
+.chip-closed {
+  color: var(--ink);
+  background: #fff4d6;
+  border: 1px solid var(--gold);
+}
+
+/* ---------- Gradebook ---------- */
+
+.table-wrap {
+  overflow-x: auto;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.ledger {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+.ledger th,
+.ledger td {
+  padding: 10px 14px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--rule);
+}
+.ledger thead th {
+  font-weight: 600;
+  border-bottom: 2px solid var(--ink);
+  background: var(--card);
+}
+.ledger tbody tr:nth-child(even) {
+  background: #f6f9f6;
+}
+.ledger tbody th {
+  font-weight: 500;
+}
+.ledger .num {
+  text-align: right;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Projector view ---------- */
+
+.stage {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  color: var(--ink);
+}
+.stage-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: clamp(24px, 4vw, 72px);
+}
+.stage-split {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: clamp(32px, 5vw, 96px);
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .stage-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.stage-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 24px;
+}
+.stage-note {
+  margin: auto;
+  padding: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  font-size: 1.25rem;
+}
+
+.stage-heading {
+  font-family: var(--serif);
+  font-size: clamp(2.25rem, 4.6vw, 5rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin-bottom: 0.4em;
+}
+.stage-lede {
+  font-size: clamp(1.25rem, 2vw, 2rem);
+  line-height: 1.4;
+  color: var(--ink-soft);
+  margin-top: 0.6em;
+}
+.stage-steps {
+  list-style: decimal;
+  padding-left: 1.5em;
+  font-size: clamp(1.25rem, 2vw, 2rem);
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4em;
+  margin-bottom: 1.2em;
+}
+.stage-meta {
+  font-size: clamp(1rem, 1.4vw, 1.5rem);
+  color: var(--ink-soft);
+  margin-bottom: 0.8em;
+}
+.stage-prompt {
+  font-family: var(--serif);
+  font-size: clamp(1.75rem, 3.4vw, 3.75rem);
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: pre-wrap;
+}
+.stage-answer {
+  margin-top: 1em;
+  padding: 0.6em 0.9em;
+  font-size: clamp(1.25rem, 2vw, 2.25rem);
+  color: var(--good);
+  background: var(--good-wash);
+  border-left: 6px solid var(--good);
+}
+.stage-score {
+  margin-top: 1em;
+  font-size: clamp(1.25rem, 1.8vw, 2rem);
+}
+.stage-count {
+  font-size: clamp(1.5rem, 2.4vw, 2.75rem);
+}
+
+.qr-box {
+  display: inline-block;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid var(--rule-strong);
+  line-height: 0;
+}
+.qr-box svg {
+  width: clamp(180px, 18vw, 260px);
+  height: auto;
+}
+.qr-large svg {
+  width: clamp(260px, 26vw, 420px);
+}
+
+/* The attendance code. Sits on a double rule, like a ledger total. */
+.big-code {
+  font-family: var(--mono);
+  font-weight: 500;
+  font-size: clamp(4rem, 11vw, 11rem);
+  line-height: 1;
+  letter-spacing: 0.04em;
+  padding-bottom: 0.12em;
+  border-bottom: 0.08em double var(--ink);
+}
+.code-timer {
+  width: 100%;
+  max-width: 28rem;
+  height: 8px;
+  background: var(--rule);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.code-timer-fill {
+  height: 100%;
+  background: var(--gold);
+}
+
+/* The tally */
+.tally-caption {
+  font-size: clamp(1rem, 1.4vw, 1.5rem);
+  color: var(--ink-soft);
+  margin-bottom: 0.5em;
+}
+.tally {
+  display: flex;
+  flex-direction: column;
+  border-top: 2px solid var(--ink);
+}
+.tally-empty {
+  padding: 1em 0;
+  font-size: clamp(1.25rem, 1.8vw, 2rem);
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--rule);
+}
+.tally-row {
+  display: grid;
+  grid-template-columns: 2.4em minmax(0, 1fr) auto;
+  grid-template-areas:
+    'mark label count'
+    '.    bar   bar';
+  column-gap: 0.4em;
+  row-gap: 0.35em;
+  align-items: baseline;
+  padding: 0.7em 0 0.75em;
+  border-bottom: 1px solid var(--rule);
+  font-size: clamp(1.25rem, 2vw, 2.25rem);
+  line-height: 1.25;
+}
+.tally-mark {
+  grid-area: mark;
+  font-family: var(--mono);
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.tally-label {
+  grid-area: label;
+}
+.tally-count {
+  grid-area: count;
+  font-family: var(--mono);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tally-pct {
+  font-size: 0.7em;
+  color: var(--ink-soft);
+}
+.tally-bar {
+  grid-area: bar;
+  display: block;
+  height: 0.7em;
+  background: var(--paper);
+}
+.tally-fill {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  transition: width 400ms ease;
+}
+.tally-correct .tally-fill {
+  background: var(--good);
+}
+.tally-correct .tally-label,
+.tally-correct .tally-count {
+  color: var(--good);
+  font-weight: 600;
+}
+.tally-dim {
+  opacity: 0.55;
+}
+.tally-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 0.4em;
+  padding: 0.5em 0 0.35em;
+  font-size: clamp(1.25rem, 2vw, 2.25rem);
+  font-weight: 600;
+  border-top: 1px solid var(--ink);
+  border-bottom: 6px double var(--ink);
+}
+.tally-of {
+  font-size: 0.7em;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.stage-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px clamp(24px, 4vw, 72px);
+  font-size: clamp(1rem, 1.4vw, 1.5rem);
+  color: var(--ink-soft);
+  border-top: 1px solid var(--rule);
+}
+
+/* Presenter controls stay out of the way until the mouse moves near them. */
+.ctl-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  background: var(--card);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.ctl-bar:hover,
+.ctl-bar:focus-within {
+  opacity: 1;
+}
+.stage:hover .ctl-bar {
+  opacity: 0.35;
+}
+.stage:hover .ctl-bar:hover,
+.stage:hover .ctl-bar:focus-within {
+  opacity: 1;
+}
+
+/* ---------- Motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
