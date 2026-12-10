@@ -1,0 +1,36 @@
+# The class app. Your existing Cloudflare Tunnel (which runs on the host
+# network) reaches it on localhost.
+#
+# In Portainer: Stacks > Add stack > Repository (point at your Git repo), then
+# fill in the environment variables from stack.env.example.
+name: pitt-class
+
+services:
+  class-web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_EMAIL_DOMAIN: ${EMAIL_DOMAIN:-pitt.edu}
+    image: pitt-class-web:local
+    restart: unless-stopped
+    environment:
+      APP_SECRET: ${APP_SECRET:?set APP_SECRET to a random string of 32+ characters}
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://class.pittaccounting.com}
+      INSTRUCTOR_EMAILS: ${INSTRUCTOR_EMAILS:?set INSTRUCTOR_EMAILS}
+      EMAIL_DOMAIN: ${EMAIL_DOMAIN:-pitt.edu}
+      SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Pitt Accounting}
+    volumes:
+      # A folder path (/srv/pitt-class) is easiest to back up. A plain name uses a Docker volume.
+      - ${DATA_PATH:-class-data}:/data
+    ports:
+      # Bound to the server's own loopback address, so nothing on your network
+      # can reach the app directly. Only the tunnel on this host can.
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+
+volumes:
+  class-data:
