@@ -30,7 +30,7 @@ services:
     ports:
       # Bound to the server's own loopback address, so nothing on your network
       # can reach the app directly. Only the tunnel on this host can.
-      - "127.0.0.1:${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${APP_PORT:-3123}:3123"
 
 volumes:
   class-data:
