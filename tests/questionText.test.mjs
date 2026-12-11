@@ -103,9 +103,9 @@ assert.equal(parseQuestionText('1. q\nA. first part\n   second part\nB. other *'
 const bad = parseQuestionText(`1. only one choice
 A. alone
 
-2. two marked
+2. a choice with no text
 A. x *
-B. y *
+B. 
 
 3. bad time
 time: soon
@@ -120,7 +120,7 @@ const msgs = bad.errors.map(e => e.line + ':' + e.message.slice(0, 55))
 assert.equal(bad.errors.length, 5, JSON.stringify(msgs))
 assert.equal(bad.questions.length, 0)
 assert.ok(bad.errors.some(e => e.line === 1 && /at least two choices/.test(e.message)))
-assert.ok(bad.errors.some(e => /only one correct/.test(e.message)))
+assert.ok(bad.errors.some(e => /choice is empty|at least two choices/.test(e.message)))
 assert.ok(bad.errors.some(e => e.line === 9 && /time should be/.test(e.message)))
 assert.ok(bad.errors.some(e => /must be a number/.test(e.message)))
 assert.ok(bad.errors.some(e => /no correct answer is marked/.test(e.message)))
@@ -311,4 +311,96 @@ explanation: 3 days at $180 per day.`
   assert.deepEqual(prompt.errors, [])
   assert.equal(prompt.questions[0].prompt, 'Explain why accruals matter.')
   console.log('explanations in the text format: all tests passed')
+}
+
+// ---------------------------------------------------------------------------
+// Select all that apply
+// ---------------------------------------------------------------------------
+{
+  const D = { participation: 1, correct: 1 }
+  const r = parseQuestionText(`1. Which of these are current assets?
+A. Cash *
+B. Land
+C. Accounts receivable *
+D. Inventory *
+
+2. Which topics would you like to review? (any number)
+type: multi
+A. Accruals
+B. Depreciation
+C. Bank reconciliations`, D)
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.questions[0].correct, { indexes: [0, 2, 3] }, 'several stars: select all that apply')
+  assert.deepEqual(r.questions[0].spec, { multi: true })
+  assert.equal(r.questions[1].correct, null, 'a poll that allows several has no key')
+  assert.deepEqual(r.questions[1].spec, { multi: true })
+  assert.equal(r.questions[1].points_correct, 0)
+  // one star is still an ordinary question
+  const single = parseQuestionText('1. q\nA. a *\nB. b', D).questions[0]
+  assert.deepEqual([single.correct, single.spec], [{ index: 0 }, null])
+  // and everything survives being written back and read again
+  const back = formatQuestions(r.questions.map((q) => ({ ...q, id: null })), [])
+  assert.match(back, /C\. Accounts receivable \*/)
+  assert.match(back, /type: multi/)
+  const again = parseQuestionText(back, D)
+  assert.deepEqual(again.errors, [])
+  assert.deepEqual(again.questions.map((q) => [q.correct, q.spec]), r.questions.map((q) => [q.correct, q.spec]))
+  console.log('select-all in the text format: all tests passed')
+}
+
+// ---------------------------------------------------------------------------
+// Matching and sorting
+// ---------------------------------------------------------------------------
+{
+  const D = { participation: 1, correct: 1 }
+  const r = parseQuestionText(`1. Match each account to its type.
+type: match
+match: Cash | Asset
+match: Wages Payable | Liability
+match: Accounts Receivable | Asset
+match: Service Revenue | Revenue
+option: Equity
+points: 1 + 4
+
+2. Put the accounting cycle in order.
+step: Record transactions in the journal
+step: Post to the ledger
+step: Prepare a trial balance
+step: Prepare the financial statements`, D)
+  assert.deepEqual(r.errors, [])
+  const [m, s] = r.questions
+  assert.equal(m.kind, 'match')
+  assert.deepEqual(m.spec, { items: ['Cash', 'Wages Payable', 'Accounts Receivable', 'Service Revenue'] })
+  assert.deepEqual(m.choices, ['Asset', 'Liability', 'Revenue', 'Equity'], 'options in order of first use, then the extras')
+  assert.deepEqual(m.correct, { map: [0, 1, 0, 2] }, 'an option can be used twice, which is how you sort things into categories')
+  assert.equal(m.points_correct, 4)
+  assert.equal(s.kind, 'sort', 'no type line needed: step lines are enough')
+  assert.deepEqual(s.choices, ['Record transactions in the journal', 'Post to the ledger', 'Prepare a trial balance', 'Prepare the financial statements'])
+  assert.deepEqual(s.correct, { order: [0, 1, 2, 3] })
+
+  // written back out and read again, nothing is lost
+  const back = formatQuestions(r.questions.map((q) => ({ ...q, id: null })), [])
+  assert.match(back, /match: Wages Payable \| Liability/)
+  assert.match(back, /option: Equity/)
+  assert.match(back, /step: Post to the ledger/)
+  const again = parseQuestionText(back, D)
+  assert.deepEqual(again.errors, [])
+  assert.deepEqual(again.questions.map((q) => [q.kind, q.choices, q.spec, q.correct]), r.questions.map((q) => [q.kind, q.choices, q.spec, q.correct]))
+
+  // the mistakes people will make, each reported on the right line
+  const e = (text) => parseQuestionText(text, D).errors.map((x) => x.message)
+  assert.match(e('1. Q\nmatch: only one thing')[0], /match: item \| option/)
+  assert.ok(e('1. Q\nmatch: A | x').some((m) => /at least two match/.test(m)))
+  assert.ok(e('1. Q\nmatch: A | x\nmatch: B | x').some((m) => /at least two different options/.test(m)))
+  assert.ok(e('1. Q\nmatch: A | x\nmatch: a | y').some((m) => /appears twice/.test(m)))
+  assert.ok(e('1. Q\nstep: only one').some((m) => /at least two step/.test(m)))
+  assert.ok(e('1. Q\nstep: same\nstep: Same').some((m) => /appears twice/.test(m)))
+  assert.ok(e('1. Q\ntype: match\nanswer: 5\nmatch: A | x\nmatch: B | y').some((m) => /not "answer:"/.test(m)))
+  assert.ok(e('1. Q\ntype: sort\noption: x\nstep: a\nstep: b').some((m) => /option: lines are for matching/.test(m)))
+  assert.ok(e(`1. Q\n${Array.from({ length: 11 }, (_, i) => `step: s${i}`).join('\n')}`).some((m) => /no more than 10/.test(m)))
+  // a question that merely talks about matching is untouched
+  const talk = parseQuestionText('1. Which principle is matching expenses to revenue?\nA. Matching *\nB. Cost', D)
+  assert.deepEqual(talk.errors, [])
+  assert.equal(talk.questions[0].kind, 'mc')
+  console.log('matching and sorting in the text format: all tests passed')
 }

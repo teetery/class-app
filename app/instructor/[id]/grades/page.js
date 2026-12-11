@@ -3,10 +3,12 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import Icon from '@/components/Icon'
 import TopBar from '@/components/TopBar'
 import { api } from '@/lib/api'
 import { dateLabel } from '@/lib/format'
 import { toCSV, toMatrix, toTSV } from '@/lib/grading'
+import { moodOf } from '@/lib/vibe'
 import { useLive } from '@/lib/useLive'
 import { useProfile } from '@/lib/useProfile'
 
@@ -133,9 +135,32 @@ export default function GradesPage() {
                   <th scope="col">Username</th>
                   <th scope="col">Section</th>
                   <th scope="col" className="num">Attended</th>
-                  {perQuestion && view.columns.map((c) => <th scope="col" className="num" key={c.id}>{c.label}</th>)}
+                  {perQuestion &&
+                    view.columns.map((c) => {
+                      // how many in this view said "Got it" or "I'm lost" on this question
+                      const got = view.rows.filter((r) => r.confidence?.[c.id] === 'got').length
+                      const lost = view.rows.filter((r) => r.confidence?.[c.id] === 'lost').length
+                      return (
+                        <th scope="col" className="num" key={c.id}>
+                          {c.label}
+                          {view.has_confidence && (
+                            <span className="feeling-counts" title={`${got} said Got it, ${lost} said I'm lost`}>
+                              <span className="feeling feeling-got"><Icon name="thumbs-up" label="Got it" /> {got}</span>
+                              <span className="feeling feeling-lost"><Icon name="circle-question" label="Lost" /> {lost}</span>
+                            </span>
+                          )}
+                        </th>
+                      )
+                    })}
                   <th scope="col" className="num">Points</th>
                   <th scope="col" className="num">Percent</th>
+                  {view.has_vibe && <th scope="col" className="num">Vibe</th>}
+                  {view.has_confidence && (
+                    <>
+                      <th scope="col" className="num"><Icon name="thumbs-up" label="Got it" /></th>
+                      <th scope="col" className="num"><Icon name="circle-question" label="Lost" /></th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -145,9 +170,27 @@ export default function GradesPage() {
                     <td>{r.username}</td>
                     <td>{r.section}</td>
                     <td className="num">{r.attended ? 'Yes' : 'No'}</td>
-                    {perQuestion && view.columns.map((c) => <td className="num" key={c.id}>{r.scores[c.id] == null ? '–' : r.scores[c.id]}</td>)}
+                    {perQuestion &&
+                      view.columns.map((c) => (
+                        <td className="num" key={c.id}>
+                          {r.scores[c.id] == null ? '–' : r.scores[c.id]}
+                          {r.confidence?.[c.id] === 'got' && <span className="feeling feeling-got"><Icon name="thumbs-up" label="Got it" /></span>}
+                          {r.confidence?.[c.id] === 'lost' && <span className="feeling feeling-lost"><Icon name="circle-question" label="Lost" /></span>}
+                        </td>
+                      ))}
                     <td className="num">{r.earned} / {r.possible}</td>
                     <td className="num">{r.percent}%</td>
+                    {view.has_vibe && (
+                      <td className="num" title={r.vibe_note || undefined}>
+                        {r.vibe ? <span role="img" aria-label={moodOf(r.vibe)?.label}>{moodOf(r.vibe)?.emoji}</span> : '–'}
+                      </td>
+                    )}
+                    {view.has_confidence && (
+                      <>
+                        <td className="num">{r.got}</td>
+                        <td className="num">{r.lost}</td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>

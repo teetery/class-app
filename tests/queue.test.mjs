@@ -47,8 +47,8 @@ function phone({ storage = new Map(), clockStart = 1_000_000, ...opts } = {}) {
       if (i >= 0) timers.splice(i, 1)
     },
     storage: { get: (k) => storage.get(k) ?? null, set: (k, v) => storage.set(k, v), remove: (k) => storage.delete(k) },
-    send: (answers, revs) => {
-      sent.push({ answers, revs })
+    send: (answers, revs, confidences) => {
+      sent.push({ answers, revs, confidences })
       return Promise.resolve((script.shift() ?? ok)(answers, revs))
     },
     onSaved: () => saved.push(clock),
@@ -103,6 +103,33 @@ await t('a whole quiz goes out in one request', async () => {
   assert.equal(p.sent.length, 1)
   assert.deepEqual(Object.keys(p.sent[0].answers).sort(), ['q1', 'q2', 'q3'])
   assert.ok(['q1', 'q2', 'q3'].every((q) => p.state(q).state === 'saved'))
+})
+
+console.log('Saying how sure you are')
+
+await t('"Got it" or "I\'m lost" is sent with the answer, and saved with it', async () => {
+  const p = phone()
+  p.q.submit({ q1: { index: 1 } })
+  await p.settle()
+  assert.deepEqual(p.sent[0].confidences, {}, 'a plain answer carries no feeling')
+  p.q.submit({ q1: { index: 1 } }, { q1: 'got' }) // the same answer again, now with how sure they are
+  await p.settle()
+  assert.deepEqual(p.sent[1].confidences, { q1: 'got' })
+  assert.ok(p.sent[1].revs.q1 > p.sent[0].revs.q1, 'as a newer version of the same answer')
+  assert.equal(p.state('q1').state, 'saved')
+})
+
+await t('a feeling that could not be sent is kept with its answer and sent when the connection returns', async () => {
+  const storage = new Map()
+  const first = phone({ storage })
+  first.script.push(noConnection)
+  first.q.submit({ q1: { index: 0 }, q2: { index: 1 } }, { q1: 'lost' })
+  await first.settle()
+  first.q.destroy()
+  const second = phone({ storage, clockStart: 1_005_000 })
+  second.q.restore()
+  await second.settle()
+  assert.deepEqual(second.sent[0].confidences, { q1: 'lost' }, 'q2 had no feeling, q1 did')
 })
 
 console.log('When the connection drops')
@@ -274,7 +301,7 @@ await t('a stale result (a newer answer was already saved) still counts as settl
   p.script.push(() => ({ results: { q1: { submitted_at: 'T', stale: true } }, errors: {} }))
   p.q.submit({ q1: { index: 1 } })
   await p.settle()
-  assert.deepEqual(p.state('q1'), { state: 'saved', savedAt: 'T', stale: true })
+  assert.deepEqual(p.state('q1'), { state: 'saved', savedAt: 'T', stale: true, confidence: null })
   assert.equal(p.snap().pending, 0)
 })
 

@@ -23,34 +23,34 @@ console.log('The next step of a live class')
 
 t('nothing asked yet: ask the first question', () => {
   const s = nextStep(run(), [q('a'), q('b')])
-  assert.deepEqual([s.kind, s.label, s.qid], ['ask', 'Ask question 1', 'a'])
+  assert.deepEqual([s.kind, s.label, s.qid], ['ask', 'Ask Q1', 'a'])
 })
 
 t('a question is open: close it', () => {
   const s = nextStep(run({ focus_question_id: 'a' }), [q('a', { status: 'open' }), q('b')])
-  assert.deepEqual([s.kind, s.label, s.qids], ['close', 'Close question', ['a']])
+  assert.deepEqual([s.kind, s.label, s.qids], ['close', 'Close', ['a']])
 })
 
-t('closed, results not yet shown: show them', () => {
-  assert.equal(kind(run({ focus_question_id: 'a' }), [q('a', { status: 'closed' }), q('b')]), 'results')
+t('closed: show the answer (the results were already on the instructor\'s screen)', () => {
+  assert.equal(kind(run({ focus_question_id: 'a' }), [q('a', { status: 'closed' }), q('b')]), 'answer')
 })
 
-t('results shown, answer not: show the answer', () => {
+t('showing the results chart on a projector is not a step of its own: the answer still comes next', () => {
   assert.equal(kind(run({ focus_question_id: 'a' }), [q('a', { status: 'closed', show_results: true }), q('b')]), 'answer')
 })
 
 t('answer shown: on to the next question', () => {
   const s = nextStep(run({ focus_question_id: 'a' }), [q('a', { status: 'closed', show_results: true, reveal: true }), q('b'), q('c')])
-  assert.deepEqual([s.kind, s.label], ['ask', 'Ask question 2'])
+  assert.deepEqual([s.kind, s.label], ['ask', 'Ask Q2'])
 })
 
 t('showing the answer counts as having shown the results (the chart appears with it)', () => {
   assert.equal(kind(run({ focus_question_id: 'a' }), [q('a', { status: 'closed', reveal: true }), q('b')]), 'ask')
 })
 
-t('a poll has no answer to show: results, then on to the next', () => {
+t('a poll has no answer to show: straight on to the next question', () => {
   const poll = (o) => q('p', { has_key: false, status: 'closed', ...o })
-  assert.equal(kind(run({ focus_question_id: 'p' }), [poll(), q('b')]), 'results')
+  assert.equal(kind(run({ focus_question_id: 'p' }), [poll(), q('b')]), 'ask')
   assert.equal(kind(run({ focus_question_id: 'p' }), [poll({ show_results: true }), q('b')]), 'ask')
 })
 
@@ -67,7 +67,7 @@ t('it always asks the first question not yet asked, even if the instructor skipp
 
 t('"Ask again" on an old question puts it in focus, and the sequence carries on from there', () => {
   const qs = [q('a', { status: 'closed', reveal: true }), q('b', { status: 'closed', reveal: true }), q('c')]
-  assert.equal(nextStep(run({ focus_question_id: 'a' }), [{ ...qs[0], reveal: false }, qs[1], qs[2]]).kind, 'results')
+  assert.equal(nextStep(run({ focus_question_id: 'a' }), [{ ...qs[0], reveal: false }, qs[1], qs[2]]).kind, 'answer')
   assert.equal(nextStep(run({ focus_question_id: 'a' }), [{ ...qs[0], status: 'open' }, qs[1], qs[2]]).kind, 'close')
 })
 
@@ -79,7 +79,7 @@ t('two questions open at once: close both', () => {
 t('with nothing pinned, the latest closed question is the one in focus', () => {
   const qs = [q('a', { status: 'closed', closed_at: '2026-12-11T10:00:00Z', reveal: true }), q('b', { status: 'closed', closed_at: '2026-12-11T10:05:00Z' })]
   assert.equal(focusOf(run(), qs).id, 'b')
-  assert.equal(kind(run(), qs), 'results')
+  assert.equal(kind(run(), qs), 'answer')
 })
 
 t('there is no next step for a quiz or a class that has ended', () => {

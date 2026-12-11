@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { api } from '@/lib/api'
-import { ACCENTS, THEMES } from '@/lib/prefs'
+import { ACCENTS, STYLES, THEMES } from '@/lib/prefs'
 import { savePrefs } from '@/lib/theme'
 
 // Light / dark and the accent color. Changes apply immediately and are saved.
@@ -11,7 +11,7 @@ export default function Appearance({ profile, onChange }) {
 
   async function choose(patch) {
     setError('')
-    const next = { theme: profile.theme, accent: profile.accent, ...patch }
+    const next = { theme: profile.theme, accent: profile.accent, style: profile.style, ...patch }
     savePrefs(next)
     onChange({ ...profile, ...next })
     try {
@@ -23,6 +23,36 @@ export default function Appearance({ profile, onChange }) {
 
   return (
     <div className="stack">
+      <fieldset className="fieldset">
+        <legend>Style</legend>
+        <div className="style-grid">
+          {STYLES.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              data-preview={st.id}
+              aria-pressed={(profile.style || 'bold') === st.id}
+              className="style-option"
+              onClick={() => choose({ style: st.id })}
+            >
+              <span className="style-sample" aria-hidden="true">
+                <span className="sample-card">
+                  <span className="sample-title">Question 3</span>
+                  <span className="sample-bars">
+                    {[84, 52, 22].map((w) => (
+                      <span key={w} className="tally-bar"><span className="tally-fill" style={{ width: `${w}%` }} /></span>
+                    ))}
+                  </span>
+                  <span className="btn btn-small">Submit</span>
+                </span>
+              </span>
+              <strong>{st.name}</strong>
+              <small>{st.blurb}</small>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
       <fieldset className="fieldset">
         <legend>Light or dark</legend>
         <div className="option-row">

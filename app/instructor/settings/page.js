@@ -20,7 +20,7 @@ export default function InstructorSettings() {
 
   const [settings, setSettings] = useState(null)
   const [sections, setSections] = useState([])
-  const [form, setForm] = useState({ timer: '', pp: '', pc: '', accounts: '', rotate: '20', grace: '10', history: 'scores' })
+  const [form, setForm] = useState({ timer: '', pp: '', pc: '', accounts: '', rotate: '20', grace: '10', history: 'scores', rank: true, wall: true, vibe: true })
   const [customWindow, setCustomWindow] = useState(false)
   const [newName, setNewName] = useState('')
   const [renaming, setRenaming] = useState({})
@@ -39,6 +39,9 @@ export default function InstructorSettings() {
       rotate: String(d.settings.attendance_rotate_seconds),
       grace: String(d.settings.attendance_grace_seconds),
       history: d.settings.student_history_mode,
+      rank: Boolean(d.settings.show_rank),
+      wall: Boolean(d.settings.wall_enabled),
+      vibe: Boolean(d.settings.vibe_check_required),
     })
     setCustomWindow(!WINDOW_PRESETS.some((w) => w.rotate === d.settings.attendance_rotate_seconds && w.grace === d.settings.attendance_grace_seconds))
   }, [])
@@ -67,6 +70,9 @@ export default function InstructorSettings() {
           attendance_rotate_seconds: Number(form.rotate),
           attendance_grace_seconds: Number(form.grace),
           student_history_mode: form.history,
+          show_rank: form.rank,
+          wall_enabled: form.wall,
+          vibe_check_required: form.vibe,
         },
       })
       setSettings(d.settings)
@@ -174,6 +180,27 @@ export default function InstructorSettings() {
               classes where you took it.
             </p>
           </div>
+          <fieldset className="fieldset">
+            <legend>In class</legend>
+            <label className="check">
+              <input type="checkbox" checked={form.rank} onChange={(e) => setForm({ ...form, rank: e.target.checked })} />
+              <span>
+                <strong>Private rank.</strong> Each student sees where they stand (for example “3rd of 28”) on their own phone only. It counts only answers you’ve shown.
+              </span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={form.vibe} onChange={(e) => setForm({ ...form, vibe: e.target.checked })} />
+              <span>
+                <strong>Vibe check.</strong> After entering the attendance code, students answer “How are things going so far?” (😀 to 😞, with an optional note) before they can join. You see each answer, with names.
+              </span>
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={form.wall} onChange={(e) => setForm({ ...form, wall: e.target.checked })} />
+              <span>
+                <strong>Question wall.</strong> Students can ask anonymously and upvote each other’s questions. You can pin, mark answered, or hide any of them.
+              </span>
+            </label>
+          </fieldset>
           <div className="field">
             <label htmlFor="accounts">Your own accounts (optional)</label>
             <textarea

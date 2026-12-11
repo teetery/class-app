@@ -94,7 +94,7 @@ t('a good key is accepted in hex or base64; anything else is refused with instru
   assert.equal(parseKey(KEY_A.toString('base64')).length, 32)
   assert.equal(parseKey('  ' + KEY_A.toString('base64url') + '\n').length, 32)
   for (const bad of ['', 'short', 'x'.repeat(64), 'a'.repeat(63), KEY_A.toString('hex') + '00', 'password123', undefined]) {
-    assert.throws(() => parseKey(bad), /openssl rand -base64 32/, JSON.stringify(bad))
+    assert.throws(() => parseKey(bad), /openssl rand -hex 32/, JSON.stringify(bad))
   }
 })
 

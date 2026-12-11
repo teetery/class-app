@@ -20,6 +20,10 @@ It runs on your own server as a single container that keeps all its data in one 
 - **Light and dark mode, and an accent color.** Everyone picks their own in Settings; it follows them to any device.
 - **Installable on a phone.** Students can add it to their home screen and it opens like an app, with its own icon.
 - **Student data is encrypted.** Names, emails, answers and grades are sealed in the database, and every backup is encrypted. You hold the key. See "Encryption of student data".
+- **Your control panel is the action window.** The question, the results chart filling in live, the highlighted answer and its explanation once shown, and one big button for the next step. You don't need the projector.
+- **Students say how sure they are.** After answering, "Got it!" or "I'm lost". Counts appear under your chart and in the gradebook (per student, per question, and in the export).
+- **More ways to answer.** Select-all-that-apply questions (partial credit), open responses shown as a word cloud (you can hide an off-topic one), an anonymous question wall with upvotes, and a private "your rank" on each student's own phone.
+- **Four looks to choose from** (bright and bold, clean and clear, professional, soft and friendly), each with its own bar charts, saved to the person's account.
 - **Explanations.** Add a short "why" to any question; students see it on their phones, and it appears on the projector, once you show the answer.
 - **A "My record" page for students.** Their attendance and points, class by class, with the same marked-up review they saw in class. It matches your gradebook exactly, and you choose what it shows.
 - **Bad Wi-Fi doesn't lose answers.** If a phone's connection drops while someone submits, the answer is held on the phone, the screen says plainly that it is *not saved yet*, and it is retried automatically (and the moment the phone is back online). Even closing the page doesn't lose it.
@@ -86,7 +90,7 @@ If something else on the server already uses port 3000, set `APP_PORT` in step 4
    | Variable | What to put |
    | --- | --- |
    | `APP_SECRET` | A long random string: `openssl rand -base64 48` |
-   | `DB_ENCRYPTION_KEY` | The key that encrypts student data: `openssl rand -base64 32`. **Save a copy in your password manager before you do anything else.** See "Encryption of student data" below. |
+   | `DB_ENCRYPTION_KEY` | The key that encrypts student data: `openssl rand -hex 32`. **Save a copy in your password manager before you do anything else.** See "Encryption of student data" below. |
    | `APP_ORIGIN` | `https://class.pittaccounting.com` |
    | `INSTRUCTOR_EMAILS` | Your `@pitt.edu` address (comma-separate TAs) |
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | From your email service |
@@ -127,6 +131,45 @@ If the stack fails to start with a "port is already allocated" error, choose a d
 6. When you're done, **End class**. To teach the same session again, start another class. Your scores stay.
 
 **What students see on their phones.** Multiple-choice questions are answered with **one tap**: it's sent immediately, and they can tap another choice until time runs out, so there's no Submit button to forget. Number, text, and accounting questions have a **Submit** button, and the screen says **"Not submitted yet"** in amber while they've typed something they haven't sent. The timer stays pinned to the top while they scroll a long problem.
+
+## What's new in class
+
+**Vibe check.** The moment a student's attendance code is accepted, they're asked *How are things going so far?* (😀 Amazing, 🙂 Good, 😐 Ok, 🙁 Not great, 😞 Bad) with an optional *Any extra information you'd like to provide?* box, and they can't join the class until they answer. It's enforced by the server, so reloading the page or sending answers some other way doesn't get around it. Students who never check in aren't held up, and you can switch the whole thing off in Instructor settings (for an exam day, say). **You see each answer with the student's name**, and the screen tells students that; the panel on your control panel shows the spread of moods, then each student with their note, with "Not great" and "Bad" first and highlighted. The gradebook adds a Vibe column (and "Vibe" and "Vibe note" in the export). The mood and note are encrypted like answers, so nothing about how a student is feeling is readable in the database file.
+
+**Control panel.** Press **Space** (or →) to step through each question: *Ask → Close → Show answer → next question*. You watch the results build live in your own window, so there is no "show results" step; the chart-bars icon puts the chart on the projector if you use one. The row of icons under a question: **+30** adds time, the circular arrow asks it again, the chart icon shows the chart on the projector, and the QR icon brings the check-in code back to the big screen.
+
+**"Got it!" and "I'm lost".** When a student sends an answer, their Submit button shrinks to one side and two buttons appear beside it. It's saved *with* that answer (encrypted like the answer), is cleared if they change the answer (the feeling was about the old one), and has no effect on points. You see the counts under the chart, and the gradebook has a "Got it" and a "Lost" total for each student, a feeling per question, and class counts in each question's header; the CSV/spreadsheet export adds the same columns.
+
+**Select all that apply.** Mark several choices with `*` in the text format (or use `type: multi` for a poll that allows several). Students tick any number and press Submit. Scoring is right picks minus wrong picks, out of how many were right, so ticking everything earns nothing. Students are told it allows several, never which.
+
+**Matching and sorting.** Write them in the text format (or use the *Matching* and *Sorting* example buttons):
+
+```
+1. Match each account to its type.
+type: match
+match: Cash | Asset
+match: Accounts Payable | Liability
+match: Accounts Receivable | Asset
+option: Equity
+points: 1 + 4
+
+2. Put the accounting cycle in order.
+step: Record transactions in the journal
+step: Post to the ledger
+step: Prepare a trial balance
+```
+
+For **matching**, each `match: item | option` line is a pair; an option can be used more than once, so it also sorts items into categories, and `option:` adds a wrong choice nobody matches. For **sorting**, write the steps in the *correct* order. Each student sees them shuffled in an order of their own. Neither the correct order nor the options' order is ever sent to a student's phone. Each item (or each place in the order) is worth the same, so a student who gets three of four right earns three quarters of the points. Your chart shows how many got each item right, as bars out of everyone who answered. After students have answered, the number of items and options is fixed (you can still reword them).
+
+**Open responses.** A question with no answer line is an open response. You see every response (anonymously) and a word cloud; the eye icon hides an off-topic one from the cloud and the list. The student still counts as having answered and keeps their point.
+
+**Question wall.** Students open "Ask the class", ask anonymously, and upvote. Nobody is shown who asked, not even you; the author's id is kept only to stop double votes and flooding (5 a minute, 20 a class). You can pin, mark answered, or hide any question. What students write is encrypted. Turn it off in Instructor settings.
+
+**Private rank.** Each student sees "3rd of 28 · 12 pts" on their own phone only. It counts only questions whose answers you've shown (so it can't reveal who got what right early), waits until at least one right-or-wrong answer has been shown and three students have answered, and is never sent to anyone else. Turn it off in Instructor settings.
+
+**Styles.** In Settings, each person picks *Bright and bold*, *Clean and clear*, *Professional*, or *Soft and friendly*, with live samples. Each changes buttons, cards, type, and how the bar charts are drawn, on top of light/dark and the accent color. It follows the person to another device.
+
+**Icons.** Short labels with Font Awesome icons throughout. *Icons: Font Awesome Free by Fonticons, Inc., licensed CC BY 4.0 (https://fontawesome.com/license/free).* Only the 89 icons used are included, as path data in `lib/icons.js`; `node tools/build-icons.mjs` rebuilds it.
 
 ## Pasting and editing questions as text
 
@@ -280,7 +323,7 @@ Each sealed value is tied to the record it belongs to, so a grade can't be copie
 
 **What it does not protect against:** someone who takes over the running server, because the running app has to be able to read grades to show them to you. It also doesn't replace turning on disk encryption for the server itself, which is a good extra layer.
 
-**The key.** `DB_ENCRYPTION_KEY` is required: the app refuses to start without one, and the container shows as unhealthy in Portainer if it is wrong. Make one with `openssl rand -base64 32` and **keep a copy somewhere that is not this server**. If it is lost, the data (and every backup) can't be recovered by anyone. The key lives in your stack's settings, never in the database or the backup folder.
+**The key.** `DB_ENCRYPTION_KEY` is required: the app refuses to start without one, and the container shows as unhealthy in Portainer if it is wrong. Make one with `openssl rand -hex 32` and **keep a copy somewhere that is not this server**. If it is lost, the data (and every backup) can't be recovered by anyone. The key lives in your stack's settings, never in the database or the backup folder.
 
 **Upgrading an existing installation.** The first start after upgrading encrypts everything already stored, in place. It takes a safety copy first (encrypted), then rewrites the database file so the old readable text is gone from the file and its journal, and it encrypts and wipes any readable backups an older version left behind. Make sure the key is in your stack settings *before* you redeploy.
 
@@ -323,19 +366,19 @@ Sign-in lives in `lib/server/auth.js`, and the rest of the app only sees the ses
 
 ## What has been tested
 
-`npm test` runs ten suites (the 26 browser checks above are separate, since they need Chromium):
+`npm test` runs ten suites (the 64 browser checks above are separate, since they need Chromium):
 
 - **Accounting engine (34 checks).** Formulas (including that they can't run code), random numbers (stable per student, evenly spread, independent of each other), and the grading rules for journal entries, T-accounts, and statements, including partial credit.
 - **Question text (parser).** Reading pasted text, turning questions back into text and reading them again, every starter template, and error messages with line numbers.
-- **The server (78 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
+- **The server (86 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
 - **Bad connections (20 checks, plus tests against the real server).** The retry queue driven with a pretend network and clock: back-off timing, retry on reconnect, answers replaced while a request is out, one request at a time, revisions that keep increasing even if the clock steps backwards, refused answers dropped, a signed-out phone keeping its answers, and answers surviving a reload. Then the same queue against the real server with the network failing at the worst moments: a request that never arrives, a request the server saved but whose reply was lost, a request that times out and then lands *after* the student changed their answer, and going offline until the question closes.
 - **Encryption (10 + 13 checks).** The cryptography on its own (a value opens only with the right key and only for its own record, any change is detected, backups round-trip), and then real server processes against real data folders, scanning the actual bytes of every file for a student's name, email, answer, and email domain; the wrong key and a missing key; upgrading an old unencrypted database without leaving readable copies; and the restore and key-rotation tools.
 - **Class flow (16 checks).** The "what's the next step" logic that drives the Now card and the Space key: the sequence, skipping around, polls with no answer to show, ending a class never being a shortcut, and what the big screen shows.
-- **Build rules (6 checks).** The stack building rather than downloading the app, and things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
+- **Build rules (10 checks).** The compose file being valid YAML (a ": " inside a value once broke a deploy), the stack building rather than downloading the app, and things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
 - **Installing (7 checks).** The manifest, every icon file at the size it claims, the iPhone icon having no transparency, the browser-tab icon, and the service-worker rules.
-- **The screens (62 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
+- **The screens (81 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
 
-I also confirmed the checks catch real mistakes by deliberately breaking fifty-two behaviors (among them: an explanation reaching students before the answer, student data written readable, the wrong database upgrade leaving old text on disk, Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
+I also confirmed the checks catch real mistakes by deliberately breaking sixty-one behaviors (among them: a sort's correct order reaching a student, every student being shown the same order, matching scored all-or-nothing, and the vibe check enforced only on the screen) (among them: an explanation reaching students before the answer, student data written readable, the wrong database upgrade leaving old text on disk, Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
 
 **Not tested:** how the screens actually look and feel in a real browser (layout, tapping and typing on a phone, the dark theme, the accent colors), the install flow on real phones, the Docker image build, email delivery to `@pitt.edu`, and the Cloudflare Tunnel. The screen tests read the HTML a component produces; they can't tell you a button is too small to tap. Expect a small fix or two on first deploy, try a journal entry and a statement on your own phone before class, and run the classroom test above before you depend on it.
 

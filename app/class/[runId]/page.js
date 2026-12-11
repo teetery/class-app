@@ -6,8 +6,14 @@ import Link from 'next/link'
 import TopBar from '@/components/TopBar'
 import Countdown from '@/components/Countdown'
 import SimInput from '@/components/sim/SimInput'
+import Confidence from '@/components/Confidence'
 import ConnectionBanner from '@/components/ConnectionBanner'
+import Icon from '@/components/Icon'
+import MatchInput from '@/components/structured/MatchInput'
 import SaveStatus from '@/components/SaveStatus'
+import SortInput from '@/components/structured/SortInput'
+import VibeCheck from '@/components/VibeCheck'
+import { StudentWall } from '@/components/Wall'
 import ReviewItem from '@/components/ReviewItem'
 import { api } from '@/lib/api'
 import { useAnswerQueue, useOnline } from '@/lib/useAnswerQueue'
@@ -15,7 +21,7 @@ import { useLive } from '@/lib/useLive'
 import { useProfile } from '@/lib/useProfile'
 import { useServerClock, useTick } from '@/lib/useCountdown'
 import { answerFromDraft, draftFromAnswer, emptyDraft, hasInput } from '@/lib/simClient'
-import { KIND_LABELS, formatNumber, isSim, parseNumeric, pointsLabel, timeLabel } from '@/lib/format'
+import { KIND_LABELS, formatNumber, isSim, ordinal, parseNumeric, shortPoints, timeLabel } from '@/lib/format'
 
 export default function StudentRunPage() {
   const { runId } = useParams()
@@ -48,6 +54,32 @@ export default function StudentRunPage() {
   const answers = useAnswerQueue(runId, profile?.id, clock, load)
 
   useLive(load, { channels: [`run:${runId}`], jitterMs: 1200 })
+
+  // The question wall (anonymous): ask, upvote, take down your own
+  const wallPost = async (text) => {
+    await api(`/runs/${runId}/wall`, { method: 'POST', body: { text } })
+    await load()
+  }
+  const wallVote = async (id) => {
+    try {
+      await api(`/runs/${runId}/wall/${id}/vote`, { method: 'POST' })
+    } catch {
+      /* it was taken down meanwhile */
+    }
+    await load()
+  }
+  const sendVibe = async (mood, note) => {
+    await api(`/runs/${runId}/vibe`, { method: 'POST', body: { mood, note } })
+    await load()
+  }
+  const wallWithdraw = async (id) => {
+    try {
+      await api(`/runs/${runId}/wall/${id}`, { method: 'DELETE' })
+    } catch {
+      /* already gone */
+    }
+    await load()
+  }
 
   // When a timer runs out, ask the server for the result a moment later.
   const open = data ? data.questions.filter((q) => q.status === 'open') : []
@@ -89,10 +121,28 @@ export default function StudentRunPage() {
     )
   }
 
-  const { run, questions, responses, keys, reviews, explanations, chart, checkedInAt } = data
+  const { run, questions, responses, keys, reviews, explanations, rank, chart, checkedInAt } = data
   const isQuiz = run.mode === 'quiz'
   const closed = questions.filter((q) => q.status === 'closed')
   const reviewList = isQuiz ? closed : [...closed].reverse()
+  // Right after checking in: "How are things going so far?" Nothing else until it's answered.
+  if (data.vibe_required) {
+    return (
+      <>
+        <TopBar profile={profile} />
+        <main className="wrap wrap-narrow stack-lg">
+          <ConnectionBanner online={online} trouble={trouble || answers.snapshot.trouble} pending={answers.snapshot.pending} />
+          {checkedInAt && (
+            <p className="status-good" role="status">
+              <Icon name="check" /> Checked in at {timeLabel(checkedInAt)}
+            </p>
+          )}
+          <VibeCheck onSubmit={sendVibe} />
+        </main>
+      </>
+    )
+  }
+
   const wide = questions.some(isSim)
 
   return (
@@ -105,10 +155,23 @@ export default function StudentRunPage() {
           <div className="row row-wrap" style={{ gap: 6 }}>
             {run.status === 'live' ? <span className="chip chip-live">Live</span> : <span className="chip chip-ended">Ended</span>}
             {isQuiz && <span className="chip chip-quiz">Quiz</span>}
-            {checkedInAt && <span className="chip chip-live" role="status">Checked in · {timeLabel(checkedInAt)}</span>}
+            {checkedInAt && (
+              <span className="chip chip-live" role="status">
+                <Icon name="check" /> {timeLabel(checkedInAt)}
+              </span>
+            )}
+            {rank && (
+              <span className="chip chip-rank" title="Only you can see this">
+                <Icon name="trophy" label="Your rank" /> {ordinal(rank.place)} of {rank.of} · {formatNumber(rank.points)} pts
+              </span>
+            )}
           </div>
-          <p className="run-section">{run.section.name}</p>
-          <h1 className="run-title">{run.title}</h1>
+          {open.length === 0 && (
+            <>
+              <p className="run-section">{run.section.name}</p>
+              <h1 className="run-title">{run.title}</h1>
+            </>
+          )}
         </div>
 
         <AttendanceCard run={run} checkedInAt={checkedInAt} rotateSeconds={data.attendance_window?.rotate_seconds ?? 20} onDone={load} />
@@ -137,8 +200,10 @@ export default function StudentRunPage() {
         ) : (
           run.status === 'live' && (
             <div className="card waiting">
-              <p className="waiting-title">{isQuiz && closed.length === 0 ? 'The quiz hasn’t started yet' : 'Waiting for the next question'}</p>
-              <p className="muted">This page updates by itself. You don’t need to refresh.</p>
+              <p className="waiting-title">
+                <Icon name="clock" /> {isQuiz && closed.length === 0 ? 'Quiz not started' : 'Next question coming'}
+              </p>
+              <p className="muted">This page updates by itself.</p>
             </div>
           )
         )}
@@ -153,6 +218,8 @@ export default function StudentRunPage() {
             </ul>
           </section>
         )}
+
+        {run.status === 'live' && data.wall_enabled && <StudentWall posts={data.wall} onPost={wallPost} onVote={wallVote} onWithdraw={wallWithdraw} />}
       </main>
     </>
   )
@@ -210,34 +277,31 @@ function AttendanceCard({ run, checkedInAt, rotateSeconds, onDone }) {
 
   return (
     <form
-      className="card stack"
+      className="card checkin-card"
       onSubmit={(e) => {
         e.preventDefault()
         if (code.length === 6) send(code)
       }}
     >
-      <div>
-        <h2 className="card-title">Check in</h2>
-        <p className="muted">
-          Type the 6-digit code on the projector right away. It changes every {rotateSeconds} seconds.
-        </p>
+      <div className="checkin-row">
+        <Icon name="user-check" label="Check in" />
+        <input
+          ref={input}
+          className="input input-code"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          aria-label="Attendance code"
+          placeholder="Check-in code"
+          readOnly={busy}
+          value={code}
+          onChange={(e) => {
+            const v = e.target.value.replace(/\D/g, '').slice(0, 6)
+            setCode(v)
+            if (v.length === 6) send(v)
+          }}
+        />
       </div>
-      <input
-        ref={input}
-        className="input input-code"
-        inputMode="numeric"
-        autoComplete="off"
-        maxLength={6}
-        aria-label="Attendance code"
-        placeholder="------"
-        readOnly={busy}
-        value={code}
-        onChange={(e) => {
-          const v = e.target.value.replace(/\D/g, '').slice(0, 6)
-          setCode(v)
-          if (v.length === 6) send(v)
-        }}
-      />
       {busy && <p className="muted" role="status">{notice || 'Checking…'}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </form>
@@ -249,7 +313,9 @@ function AttendanceCard({ run, checkedInAt, rotateSeconds, onDone }) {
 function initialDraft(q, response) {
   if (isSim(q)) return draftFromAnswer(q.kind, q.sim, response?.answer) ?? emptyDraft(q.kind, q.sim)
   const a = response?.answer
-  if (q.kind === 'mc') return { choice: a ? a.index : null }
+  if (q.kind === 'mc') return { choice: a && a.index != null ? a.index : null, choices: a?.indexes ?? (a && a.index != null ? [a.index] : []) }
+  if (q.kind === 'match') return { map: a?.map ?? q.items.map(() => null) }
+  if (q.kind === 'sort') return { order: a?.order ?? q.items.map((it) => it.i) }
   if (q.kind === 'numeric') return { text: a ? formatNumber(a.value) : '' }
   return { text: a?.text ?? '' }
 }
@@ -270,8 +336,10 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
   const [drafts, setDrafts] = useState(() => Object.fromEntries(questions.map((q) => [q.id, initialDraft(q, responses[q.id])])))
   const [errors, setErrors] = useState({})
   const [top, setTop] = useState('')
-  // answers typed or changed since they were last sent (a multiple-choice tap is sent at once, so never dirty)
+  // answers typed or changed since they were last sent (a one-answer multiple-choice tap is sent at once, so never dirty)
   const [dirty, setDirty] = useState({})
+  // how sure each answer was said to be: what was just tapped, until the server confirms it
+  const [feel, setFeel] = useState({})
 
   // What has happened to each answer: from the queue, or, if nothing has been sent from this page, what is already saved.
   const snap = queue.snapshot
@@ -284,23 +352,57 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
   const lockedOut = (q) => q.closes_at != null && clock.now() >= q.closes_at
   const allLocked = questions.every(lockedOut)
 
+  // Changing an answer takes back how sure you said you were: that feeling was about the old one.
   const setDraft = (id, patch) => {
     setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }))
     setDirty((d) => ({ ...d, [id]: true }))
+    setFeel((f) => ({ ...f, [id]: null }))
   }
-  // Multiple choice is sent the moment it's tapped: there is no Submit to forget.
+  // A one-answer multiple-choice question is sent the moment it's tapped: there is no Submit to forget.
   const pick = (q, idx) => {
     setDrafts((d) => ({ ...d, [q.id]: { ...d[q.id], choice: idx } }))
     setDirty((d) => ({ ...d, [q.id]: false }))
+    setFeel((f) => ({ ...f, [q.id]: null }))
     setErrors((e) => ({ ...e, [q.id]: undefined }))
     queue.submit({ [q.id]: { index: idx } })
   }
-  const needsSubmit = questions.some((q) => q.kind !== 'mc')
-  const unsent = questions.filter((q) => dirty[q.id] && !lockedOut(q) && q.kind !== 'mc').length
+  // "Select all that apply": tick any number, then Submit.
+  const toggle = (q, idx) => {
+    const cur = drafts[q.id].choices || []
+    setDraft(q.id, { choices: cur.includes(idx) ? cur.filter((i) => i !== idx) : [...cur, idx].sort((a, b) => a - b) })
+  }
+  const isMulti = (q) => q.kind === 'mc' && q.multi
+  const sendsOnTap = (q) => q.kind === 'mc' && !q.multi
+  const needsSubmit = questions.some((q) => !sendsOnTap(q))
+  const unsent = questions.filter((q) => dirty[q.id] && !lockedOut(q) && !sendsOnTap(q)).length
   const hasAnswer = (q) => {
     const d = drafts[q.id]
     if (isSim(q)) return hasInput(q.kind, d)
-    return q.kind === 'mc' ? d.choice != null : d.text.trim() !== ''
+    if (q.kind === 'mc') return isMulti(q) ? (d.choices || []).length > 0 : d.choice != null
+    if (q.kind === 'match') return (d.map || []).some((o) => o !== null)
+    if (q.kind === 'sort') return true // the starting order is itself an answer; sending it is the student's choice
+    return d.text.trim() !== ''
+  }
+  // The answer as it would be sent, or what is wrong with it.
+  const answerOf = (q) => {
+    const d = drafts[q.id]
+    if (isSim(q)) return answerFromDraft(q.kind, q.sim, d)
+    if (q.kind === 'mc') return { answer: isMulti(q) ? { indexes: d.choices } : { index: d.choice } }
+    if (q.kind === 'match') return { answer: { map: d.map } }
+    if (q.kind === 'sort') return { answer: { order: d.order } }
+    if (q.kind === 'numeric') {
+      const v = parseNumeric(d.text)
+      return v === null ? { error: 'Enter a number, like 12,500 or (3,200).' } : { answer: { value: v } }
+    }
+    return { answer: { text: d.text.trim() } }
+  }
+  const feelingOf = (q) => (feel[q.id] !== undefined ? feel[q.id] : statusOf(q)?.confidence ?? responses[q.id]?.confidence ?? null)
+  // "Got it!" / "I'm lost": the same answer is sent again with how sure they are attached.
+  const sayHowSure = (q, level) => {
+    const r = answerOf(q)
+    if (r.error) return setErrors((e) => ({ ...e, [q.id]: r.error }))
+    setFeel((f) => ({ ...f, [q.id]: level }))
+    queue.submit({ [q.id]: r.answer }, level ? { [q.id]: level } : {})
   }
   const answeredCount = questions.filter(hasAnswer).length
 
@@ -311,17 +413,9 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
     const problems = {}
     for (const q of questions) {
       if (lockedOut(q) || !hasAnswer(q)) continue
-      const d = drafts[q.id]
-      if (isSim(q)) {
-        const r = answerFromDraft(q.kind, q.sim, d)
-        if (r.error) problems[q.id] = r.error
-        else answers[q.id] = r.answer
-      } else if (q.kind === 'mc') answers[q.id] = { index: d.choice }
-      else if (q.kind === 'numeric') {
-        const v = parseNumeric(d.text)
-        if (v === null) problems[q.id] = 'Enter a number, like 12,500 or (3,200).'
-        else answers[q.id] = { value: v }
-      } else answers[q.id] = { text: d.text.trim() }
+      const r = answerOf(q)
+      if (r.error) problems[q.id] = r.error
+      else answers[q.id] = r.answer
     }
     setErrors(problems)
     if (Object.keys(problems).length) return
@@ -329,8 +423,11 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
       setTop(quiz ? 'Answer at least one question first.' : 'Answer the question first.')
       return
     }
-    // Handed to the queue: it sends now, and keeps trying if the connection is bad.
-    queue.submit(answers)
+    // Handed to the queue: it sends now, and keeps trying if the connection is bad. An answer that hasn't changed
+    // keeps the "Got it!" or "I'm lost" that was already given with it.
+    const keep = {}
+    for (const q of questions) if (answers[q.id] && !dirty[q.id] && feelingOf(q)) keep[q.id] = feelingOf(q)
+    queue.submit(answers, keep)
     setDirty((d) => ({ ...d, ...Object.fromEntries(Object.keys(answers).map((id) => [id, false])) }))
   }
 
@@ -363,7 +460,7 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
               <div className="q-meta">
                 {quiz && <span>Question {i + 1} of {questions.length}</span>}
                 {isSim(q) && <span>{KIND_LABELS[q.kind]}</span>}
-                <span>{pointsLabel(q)}</span>
+                <span><Icon name="trophy" /> {shortPoints(q)}</span>
               </div>
               <p className="q-prompt">{q.prompt}</p>
 
@@ -372,23 +469,29 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
               )}
 
               {q.kind === 'mc' && (
-                <div className="choices" role="radiogroup" aria-label="Answer choices">
-                  {q.choices.map((c, idx) => (
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={d.choice === idx}
-                      key={idx}
-                      disabled={locked}
-                      className={`choice ${d.choice === idx ? 'choice-selected' : ''}`}
-                      onClick={() => pick(q, idx)}
-                    >
-                      <span className="choice-letter">{String.fromCharCode(65 + idx)}</span>
-                      <span className="choice-text">{c}</span>
-                    </button>
-                  ))}
+                <div className="choices" role={isMulti(q) ? 'group' : 'radiogroup'} aria-label={isMulti(q) ? 'Answer choices, pick all that apply' : 'Answer choices'}>
+                  {q.choices.map((c, idx) => {
+                    const on = isMulti(q) ? (d.choices || []).includes(idx) : d.choice === idx
+                    return (
+                      <button
+                        type="button"
+                        role={isMulti(q) ? 'checkbox' : 'radio'}
+                        aria-checked={on}
+                        key={idx}
+                        disabled={locked}
+                        className={`choice ${on ? 'choice-selected' : ''}`}
+                        onClick={() => (isMulti(q) ? toggle(q, idx) : pick(q, idx))}
+                      >
+                        <span className="choice-letter">{isMulti(q) && on ? <Icon name="check" /> : String.fromCharCode(65 + idx)}</span>
+                        <span className="choice-text">{c}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               )}
+
+              {q.kind === 'match' && <MatchInput q={q} value={d} disabled={locked} onChange={(patch) => setDraft(q.id, patch)} />}
+              {q.kind === 'sort' && <SortInput q={q} value={d} disabled={locked} onChange={(patch) => setDraft(q.id, patch)} />}
 
               {q.kind === 'numeric' && (
                 <div className="row">
@@ -426,17 +529,23 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
               )}
 
               {errors[q.id] && <p className="error" role="alert">{errors[q.id]}</p>}
-              {dirty[q.id] && !locked && q.kind !== 'mc' && (
+              {dirty[q.id] && !locked && !sendsOnTap(q) && (
                 <p className="unsent-note" role="status">
                   <strong>Not submitted yet.</strong> Tap Submit to send {status?.state === 'saved' ? 'your change' : 'it'}.
                 </p>
               )}
               {!(dirty[q.id] && status?.state === 'saved') && <SaveStatus status={status} quiz={quiz} onRetry={queue.retryNow} />}
-              {q.kind === 'mc' && !locked && !status && <p className="hint">Tap an answer to send it. You can change it until time runs out.</p>}
+              {quiz && status?.state === 'saved' && !locked && (
+                <div className="answer-row">
+                  <Confidence value={feelingOf(q)} disabled={Boolean(dirty[q.id])} onPick={(level) => sayHowSure(q, level)} />
+                </div>
+              )}
+              {sendsOnTap(q) && !locked && !status && <p className="hint"><Icon name="hand-point-up" /> Tap to answer. You can change it until time is up.</p>}
+              {isMulti(q) && !locked && !status && !dirty[q.id] && <p className="hint"><Icon name="list-check" /> Pick all that apply.</p>}
               {locked && (
                 <p className="warning">
                   Time’s up.
-                  {dirty[q.id] && q.kind !== 'mc'
+                  {dirty[q.id] && !sendsOnTap(q)
                     ? ' What you were typing was not submitted.'
                     : status?.state === 'saved'
                       ? ' Your saved answer counts.'
@@ -450,27 +559,43 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
         )
       })}
 
-      {(needsSubmit || quiz) && (
+      {(needsSubmit || quiz || (!quiz && statusOf(first)?.state === 'saved')) && (
         <div className="sticky-bar">
           {top && <p className="error" role="alert">{top}</p>}
           {quiz && (
             <p className="progress-count muted" role="status">
-              {answeredCount} of {questions.length} answered
+              {answeredCount}/{questions.length} answered
               {waiting > 0 ? ` · ${waiting} not saved yet` : everSaved ? ' · saved' : ''}
             </p>
           )}
-          {needsSubmit && (
-            <button className="btn btn-big btn-block" disabled={allLocked || (waiting === 0 && unsent === 0 && everSaved)}>
-              {waiting > 0
-                ? 'Try sending again'
-                : unsent === 0 && everSaved
-                  ? 'Saved ✓'
+
+          {/* one question: once it's in, the Submit button moves over to make room for "Got it!" and "I'm lost" */}
+          {!quiz && statusOf(first)?.state === 'saved' && waiting === 0 && !lockedOut(first) ? (
+            <div className="answer-row">
+              {needsSubmit && (
+                <button className="btn btn-compact" disabled={!dirty[first.id]} aria-label="Update answer" title="Update answer">
+                  <Icon name="check" />
+                  <span className="btn-label">Update</span>
+                </button>
+              )}
+              <Confidence value={feelingOf(first)} disabled={Boolean(dirty[first.id])} onPick={(level) => sayHowSure(first, level)} />
+            </div>
+          ) : (
+            needsSubmit && (
+              <button className="btn btn-big btn-block" disabled={allLocked || (waiting === 0 && unsent === 0 && everSaved && quiz)}>
+                <Icon name={waiting > 0 ? 'rotate-right' : unsent === 0 && everSaved && quiz ? 'check' : 'paper-plane'} />
+                {waiting > 0
+                  ? 'Try sending again'
                   : quiz
-                    ? everSaved ? 'Save my answers again' : 'Submit my answers'
-                    : everSaved ? 'Update answer' : 'Submit answer'}
-            </button>
+                    ? unsent === 0 && everSaved
+                      ? 'Saved'
+                      : everSaved
+                        ? 'Save my answers again'
+                        : 'Submit my answers'
+                    : 'Submit answer'}
+              </button>
+            )
           )}
-          {quiz && everSaved && waiting === 0 && <p className="muted small">You can keep editing and saving until the timer ends.</p>}
         </div>
       )}
     </form>
