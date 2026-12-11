@@ -11,7 +11,10 @@ services:
       context: .
       args:
         NEXT_PUBLIC_EMAIL_DOMAIN: ${EMAIL_DOMAIN:-pitt.edu}
-    image: pitt-class-web:local
+    # Built on this server from the repository, never downloaded. (Giving it an image name too made
+    # "Pull and redeploy" try to fetch that name from Docker Hub and fail.) "build" also makes every
+    # redeploy rebuild, so a pushed change always reaches the running app; unchanged steps are cached.
+    pull_policy: build
     restart: unless-stopped
     environment:
       APP_SECRET: ${APP_SECRET:?set APP_SECRET to a random string of 32+ characters}
