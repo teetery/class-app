@@ -25,12 +25,10 @@ services:
       MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Pitt Accounting}
     volumes:
-      # A folder path (/srv/pitt-class) is easiest to back up. A plain name uses a Docker volume.
-      - ${DATA_PATH:-class-data}:/data
+      # The database and its daily backups live here. The folder must exist and
+      # be owned by uid 1000 before the first start (see the README).
+      - ${DATA_PATH:-/opt/docker/class}:/data
     ports:
       # Bound to the server's own loopback address, so nothing on your network
       # can reach the app directly. Only the tunnel on this host can.
       - "127.0.0.1:${APP_PORT:-3000}:3000"
-
-volumes:
-  class-data:

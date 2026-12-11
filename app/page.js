@@ -9,10 +9,8 @@ export default function Home() {
   const { profile, loading } = useProfile()
 
   useEffect(() => {
-    if (loading) return
-    if (!profile) router.replace('/login')
-    else if (profile.role === 'instructor') router.replace('/instructor')
-    else router.replace('/join')
+    if (loading || !profile) return
+    router.replace(profile.role === 'instructor' ? '/instructor' : '/class')
   }, [loading, profile, router])
 
   return (

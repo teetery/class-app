@@ -6,13 +6,31 @@ It runs on your own server as a single container that keeps all its data in one 
 
 ## What it does
 
-- **Sign in** with a 6-digit code emailed to an `@pitt.edu` address. No passwords.
-- **Question types:** multiple choice, number (with a tolerance; accepts `12,500`, `$12,500`, and `(3,200)`), and short text.
-- **Participation questions** with no right answer (full points for answering).
-- **Live tally** on the projector, including the most common answers for number and text questions, which is where the popular wrong answers show up.
-- **Reveal control:** students see the correct answer only after you close the question and choose to show it.
-- **Attendance** with a rotating 6-digit code and a QR code. A code works for about a minute, so a code texted to a friend goes stale.
-- **Grades** for each session: attendance, points per question, total and percent. One click copies the table for a spreadsheet or Canvas, or downloads a CSV.
+- **Sections, not codes.** Students pick their section once (in Settings). When you start a class for that section, it appears on their phones by itself.
+- **Live questions or a quiz.** Live mode asks one question at a time. Quiz mode shows every question at once under one timer.
+- **A timer on every question.** 60 seconds by default (you choose the default), changeable per question, with "no timer" and "add 30 seconds" when you need them. Late answers are refused by the server, not just hidden on screen.
+- **Two kinds of points.** Points for answering (participation) and points for answering correctly. A question worth 1 + 1 gives an incorrect student 1 of 2. Defaults are 1 + 1 and you can change them.
+- **A projector that doesn't give the answer away.** While a question is open it shows a countdown and "37 / 120 answered", nothing else. You choose when to show the results chart and when to show the correct answer.
+- **Accounting problems with their own numbers for every student.** Journal entries, sets of adjusting entries, T-accounts, and fill-in-the-cell financial statements. Each student gets different figures (the same ones every time they look), the server grades each answer against that student's own key, and students earn partial credit line by line.
+- **Multi-step scenarios.** One story and one set of numbers shared by several questions, released a stage at a time.
+- **Paste a list of questions** and they're created for you, and **edit every question as one block of text** (reorder, reword, add, delete).
+- **Run the same session again** for another section. Each class keeps its own answers, attendance, and open/closed state, so earlier scores are never disturbed, and the gradebook combines all of them.
+- **Attendance** with a rotating 6-digit code and a QR code. A new code appears every 20 seconds and each one works for about 30 in total, so a code texted to a friend goes stale almost at once. You can make the window stricter or looser in Instructor settings.
+- **Grades** for each session: attendance, points per question, total and percent, including students who were absent. One click copies the table for a spreadsheet or Canvas, or downloads a CSV.
+- **Light and dark mode, and an accent color.** Everyone picks their own in Settings; it follows them to any device.
+- **Installable on a phone.** Students can add it to their home screen and it opens like an app, with its own icon.
+- **A "My record" page for students.** Their attendance and points, class by class, with the same marked-up review they saw in class. It matches your gradebook exactly, and you choose what it shows.
+- **Bad Wi-Fi doesn't lose answers.** If a phone's connection drops while someone submits, the answer is held on the phone, the screen says plainly that it is *not saved yet*, and it is retried automatically (and the moment the phone is back online). Even closing the page doesn't lose it.
+
+## Sessions, classes, and sections
+
+| Word | What it is |
+| --- | --- |
+| **Section** | A group of students, such as "Section 2 (Tue/Thu 11:00)". You create these once; students choose theirs. |
+| **Session** | A set of questions you write once, for example "Week 5: Accruals". |
+| **Class** | A session being presented to one section. It has its own answers and attendance. |
+
+To teach the same session to another section, open the session and start a class for the next section. Both sections' scores appear together in the session's gradebook. If a section runs the same session twice, each student's best score on each question counts.
 
 ## Try it on your computer first (5 minutes)
 
@@ -34,13 +52,13 @@ Sign-in codes are sent by email, so the app needs an SMTP account. Use a sending
 
 Verify `pittaccounting.com` with the service (they give you DNS records to add in Cloudflare, usually SPF and DKIM), then create SMTP credentials. **Send a test to a real `@pitt.edu` address early**, since university mail systems can be strict with new senders.
 
-### 2. Make a folder for the data (recommended)
+### 2. Create the data folder
 
-A folder on the server is easier to back up than a Docker volume:
+The database and its daily backups are stored in `/opt/docker/class` on the server. Create it before the first start and give it to the app's user (uid 1000), because Docker would otherwise create it owned by root and the app couldn't write to it:
 
 ```bash
-sudo mkdir -p /srv/pitt-class
-sudo chown 1000:1000 /srv/pitt-class
+sudo mkdir -p /opt/docker/class
+sudo chown 1000:1000 /opt/docker/class
 ```
 
 Keep it on a local disk, not a network share (SQLite needs a normal filesystem).
@@ -71,7 +89,7 @@ If something else on the server already uses port 3000, set `APP_PORT` in step 4
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | From your email service |
    | `MAIL_FROM` | `no-reply@pittaccounting.com` |
    | `APP_PORT` | `3000`, unless that port is taken |
-   | `DATA_PATH` | `/srv/pitt-class` (or leave empty for a Docker volume) |
+   | `DATA_PATH` | `/opt/docker/class` (already the default) |
 
 4. **Deploy the stack.** The first build takes a few minutes and needs internet access (it downloads fonts).
 
@@ -88,27 +106,153 @@ If the stack fails to start with a "port is already allocated" error, choose a d
 - **No per-IP rate-limiting rules at Cloudflare.** A whole classroom may share one or two public addresses on campus Wi-Fi.
 - Live updates use Server-Sent Events, which pass through the tunnel with no extra setting.
 
+## First-time setup in the app
+
+1. Sign in with the address you listed in `INSTRUCTOR_EMAILS`.
+2. Open **Sessions > Defaults and sections** and add your sections (one per class meeting time). Set your default time per question and default points if you want something other than 60 seconds and 1 + 1.
+3. Tell students to sign in, enter their name, and choose their section. That's all they ever do to join.
+
 ## Running a class
 
-1. **Instructor > Create session.** You get a 5-character class code.
-2. Click **Open projector view**, drag that window to the projector, and press **Full screen**. Keep the control panel on your laptop. The projector view also has a small control bar that appears when you move the mouse near the bottom.
-3. Click **Open attendance.** The projector shows a rotating code and a QR code. Students scan the QR code, then type the code.
-4. Add questions ahead of time (they stay hidden as drafts) or on the spot with **Add and open for answers.** Only one question is open at a time.
-5. **Close question**, then **Show answer to students** when you're ready to discuss.
-6. After class, open **Grades** and copy the table.
+1. **New session**: give it a name and choose **Live questions** or **Quiz**.
+2. Add questions with the form, or open **Edit as text** and paste a whole list (see below).
+3. On the session page, choose a section and press **Start class**. Students in that section see it immediately.
+4. Click **Open projector view**, drag that window to the projector, and press **Full screen**. Keep the control panel on your laptop. The projector also has a control bar that appears when you move the mouse near the bottom.
+5. **Live questions:** press **Ask now** on a question. Students see it with a countdown. When time runs out (or you press **Close now**) it closes. Then use **Show results chart** and **Show answer** when you're ready to discuss; until you do, the projector shows only the count.
+6. **Quiz:** press **Start the quiz** (the time defaults to each question's time added up; change it if you like). Everyone sees all questions and one timer. When it ends, use **Show on projector** to review one question at a time, and **Show every answer to students** when you're ready.
+7. **Attendance:** press **Open attendance**. The projector shows a rotating code and a QR code. Students type the code and it submits itself on the sixth digit, so there is no button to hunt for.
+8. When you're done, **End class**. To teach the same session again, start another class from the session page. Your scores stay.
+
+## Pasting and editing questions as text
+
+On a session, the **Edit as text** tab shows every question as one block you can edit, and a box to paste a list of new ones. It checks as you type and reports problems by line number; nothing is saved until it's all valid.
+
+```
+1. Which account is debited when wages are accrued?
+A. Cash
+B. Wages Expense *
+C. Wages Payable
+points: 1 + 2
+time: 90
+
+2. How much wage expense should be accrued?
+answer: 12,500 ± 1
+
+3. Name the account for amounts customers owe us.
+answer: Accounts Receivable | A/R
+
+4. How confident are you?
+A. Very
+B. Not yet
+```
+
+- Start each question with a number. Mark the correct choice with `*`.
+- `answer:` is for number and short-text questions. A number can take a tolerance (`± 1`); short text can list several accepted answers separated by `|`.
+- A question with no `*` and no `answer:` has no right answer, so it earns only participation points.
+- `points: 1 + 2` is 1 for answering plus 2 for being correct. A single number (`points: 3`) is the points for a correct answer.
+- `time: 90` is seconds (`1:30` and `2m` also work); `time: none` means no timer. Leave points and time out to use your defaults.
+- When you edit the block, the `id:` lines keep each block attached to its question. Delete a block to delete the question; leave the `id:` off to add a new one.
+- If students have already answered a question, you can reword it and change its answer or points (everyone is re-scored), but you can't change its type or add or remove choices.
+
+## Accounting problems
+
+In the session's **Edit as text** tab, a row of buttons inserts a starting example you can change: a journal entry, a set of adjusting entries, T-accounts, a financial statement, a multi-step scenario, or an ordinary number question with random figures. Under the text, a **live preview** shows each problem exactly as a student will see it, with the answer key for those numbers. Press **Show another student** to try different numbers and make sure they all work.
+
+**Every student gets their own numbers.** Variables are defined with `let`, and each student's values come from their own account, so they never change on reload and the server can re-create them exactly when grading.
+
+```
+1. On December 31, {company} owes its employees for {days} days of work at ${rate} per day. Record the adjusting entry.
+let company = pick Hartwell Consulting, Brookside Design, Cedar Grove Landscaping
+let rate = random 150..250 step 10
+let days = random 2..4
+type: journal
+entry: Dec 31
+Dr Wages Expense | rate * days
+Cr Wages Payable | rate * days
+```
+
+- `random 150..250 step 10` picks a value in that range; `pick 3, 4, 5` picks from a list (numbers or words); `let pay = rate * days` is a formula. Formulas can use `+ - * / ^`, parentheses, `6%`, and `round`, `floor`, `ceil`, `abs`, `min`, `max`.
+- Write `{rate}` in the question text to show a number, and `${rate}` for a dollar amount.
+- `numbers: same` gives every student identical figures (for a problem you want everyone to share).
+- An ordinary number question can use a formula as its answer (`answer: principal * rate% * months / 12 ± 0.5`), so everyone has a different right answer.
+
+**The three kinds of problem**
+
+| Type | What the student does | How you write it |
+| --- | --- | --- |
+| `journal` | Picks accounts and enters debits and credits, for one entry or several. | `entry:` then `Dr Account \| amount` and `Cr Account \| amount` lines. Alternative account names: `Wages Payable / Salaries Payable`. |
+| `taccount` | Posts transactions to T-accounts and finds each ending balance. `ask: balance` shows the postings and asks only for balances. | `account: Cash \| begin Dr cash`, then the entries to post. |
+| `statement` | Fills in the blank cells of a statement. | `row: Net income \| ? rev - wages \| double`. `?` marks a blank, `?~` accepts either sign, `>` indents, `single` and `double` draw the total lines, `columns: Debit, Credit` makes two columns. |
+
+**Partial credit.** Each line of an entry, each posting and ending balance in a T-account, and each blank cell is worth the same. A student's points are the points for answering, plus the points for a correct answer multiplied by the fraction they got right. A wrong line that stands in for a missing one just isn't credited; adding lines the answer doesn't need costs credit, so listing every account doesn't pay. Amounts must match to the cent unless the problem says `tolerance: 1`.
+
+**Scenarios.** `Scenario: Hartwell Consulting` followed by some background text and `let` lines starts a story that the questions below it share, so a three-stage problem (record the entry, post it, prepare the statement) stays consistent for each student. End it with `Scenario: none`. In a live class you release one stage at a time with **Ask now**; in a quiz the stages appear together.
+
+**On the projector** there is one worked example, since every student's numbers differ. After the question closes you can show how many students got it all, some of it, or none of it, and then the example answer.
+
+**After you show the answer**, each student sees their own work marked line by line next to the correct entry or cell values for *their* numbers.
+
+**Changing a problem after students have answered.** You can change the numbers, wording, and answers, and everyone is re-scored using their own figures (and re-scored again if you change it back). You can't add or remove entries, T-accounts, or blank cells once there are answers, because the answers are tied to those positions.
+
+**Your own accounts.** Students pick accounts from a standard chart. Add your own under **Instructor settings** (one per line, `Name | Type`), and any account used in an answer key is added automatically.
+
+## Installing it on a phone
+
+Students can open the site and use it in the browser, or add it to their home screen so it opens like an app, with no address to type. **Settings > Install on your phone** shows a one-tap button on Android and the steps on iPhone (Safari: Share, then Add to Home Screen). The icon is a T-account, the sketch accountants draw to track debits and credits, with a gold double rule under it, the mark for a final total.
+
+The installed app needs the same internet connection as the website, and it never stores questions or answers, so it always shows the current question. To change the icon, edit the colors or shapes in `tools/make-icons.py` and run `python3 tools/make-icons.py` (it needs `pip install pillow`).
+
+## What students see in "My record"
+
+Students have a **My record** page showing their attendance and points across the semester, so they aren't left asking you or waiting for Canvas. It adds up to exactly what you see in the gradebook for them, including best-score-per-question when a session was run more than once.
+
+**Nothing gives away an answer before you do.** A total score would reveal which questions someone got wrong ("7 of 9" means two were missed), so a question only counts toward a student's record once you've **shown its answer** (or if it has no right answer, like a poll). Until then it's held back, and the page says how many are not counted yet. When you show an answer, it appears in everyone's record. Tapping **Review my answers** on a class shows each released question as it appeared to that student, with *their* numbers for accounting problems, their answer, the correct one, and the line-by-line marking.
+
+**"Absent" only means something if you took attendance.** A class where you never opened attendance shows "Attendance not taken", not "Absent", and doesn't count in anyone's attendance total. Classes where you did take it show Present or Absent, and the page lists the ones a student missed.
+
+**You decide how much they see.** In **Instructor settings**, "What students see on their My record page" can be *Attendance and points* (the default), *Attendance only*, or *Nothing* (everything stays in Canvas). It applies immediately.
+
+A student who switches sections keeps the history of classes they attended or answered in.
+
+## When a student's connection drops
+
+Lecture-hall Wi-Fi is not reliable, and the worst outcome is a student who believes their answer was saved when it wasn't. So:
+
+- **The screen always says what happened to an answer:** "Saving…", "Saved at 10:02", or, if it couldn't be sent, a warning that it is *not saved yet*, why, and a **Try again now** button. A banner at the top says when the phone is offline and that answers are being held.
+- **The phone keeps trying.** A failed answer is retried after 1, 2, 4, then 8 seconds and every 10 seconds after that, and immediately when the phone comes back online or the page becomes visible again. Closing or reloading the page doesn't lose it: unsent answers are kept in the phone's storage (for that student only, so a shared computer never sends one person's answer as another's) and sent when the page reopens.
+- **Changing your mind is safe.** Only one request is out at a time, and if a student changes an answer while an older one is waiting, only the latest is sent. Every answer also carries a revision number, so even if an old request limps in late (a slow request that timed out on the phone but is still travelling), the server keeps the newer answer.
+- **Quizzes** send all their answers in one request, and one refused answer doesn't stop the rest being saved. The summary shows how many aren't saved yet.
+- **Check-in** retries a few times through a brief drop, within the life of the code.
+
+**One deliberate limit.** If time runs out while a student is offline, their answer is *not* accepted when the connection returns; they are told "Time's up" instead. A phone can claim any timestamp it likes, so honoring "I answered before the deadline" would let someone go offline, wait for the answer to be discussed, and then submit. If a dropped connection cost a student an answer, you can add time with **Add 30 seconds** while the question is open, or reopen the question with **Ask again**.
+
+**What to tell students:** keep the page open when you see "Not saved yet." Don't close it or switch to another app for long.
+
+## How long a check-in code works
+
+A code is shown for a while, then replaced by a new one; the old one still works for a short grace period so someone halfway through typing isn't cut off. Add the two together and you have the longest a code could be passed to a friend who isn't there. In **Instructor settings** you choose:
+
+| Setting | New code every | Old code still works for | A code can be used for at most |
+| --- | --- | --- | --- |
+| Strict | 12 seconds | 6 more | about 18 seconds |
+| **Standard (the default)** | 20 seconds | 10 more | about 30 seconds |
+| Relaxed | 30 seconds | 20 more | about 50 seconds |
+| Custom | 8 to 120 seconds | 0 to 60 more | whatever you set |
+
+A shorter window makes sharing harder but leaves slower typists less time, so try Strict with a few friends before you rely on it. It can't make remote check-in impossible: someone really determined could still read a code to a friend out loud. It does make it a hassle that is rarely worth the trouble. If the projector tab stops refreshing, the code stops working within a few seconds rather than lingering.
 
 ## Before the first real class
 
-- **Have students sign in the day before.** They stay signed in on that device for 30 days. This avoids 300 people requesting email codes in the first minute of class.
+- **Have students sign in the day before, and choose their section.** They stay signed in on that device for 30 days. This avoids 300 people requesting email codes in the first minute of class, and means their class is already waiting on their phone when you press Start. Remind students who attend a different section occasionally that they can tick more than one in Settings.
 - **Test with a few TAs or friends on their own phones**, on campus Wi-Fi and on cellular data. Confirm a question appears on their phones within a couple of seconds without refreshing.
-- **Keep the projector tab visible** while attendance is open. Browsers slow down hidden tabs, and a code that stops rotating stops working after a minute (by design).
+- **Keep the projector tab visible** while attendance is open. Browsers slow down hidden tabs, and a code that stops refreshing stops working within a few seconds (by design).
 
 ## Backups and restoring
 
 The app makes a consistent copy of the database once a day in `backups/` inside the data folder and keeps the newest 14. That protects against mistakes and corruption, but not against losing the server's disk, so also copy the folder somewhere else. For example, nightly with `rclone` to Cloudflare R2 or Backblaze B2, or with `rsync` to another machine:
 
 ```bash
-rsync -a /srv/pitt-class/backups/ backup-host:/backups/pitt-class/
+rsync -a /opt/docker/class/backups/ backup-host:/backups/pitt-class/
 ```
 
 To restore: stop the stack, copy a file from `backups/` over `class.db` (delete `class.db-wal` and `class.db-shm` if they exist), and start the stack. **Try a restore once before you rely on it.**
@@ -126,31 +270,36 @@ Sign-in lives in `lib/server/auth.js`, and the rest of the app only sees the ses
 
 ## What has been tested
 
-`npm test` runs 38 checks against the real API with a throwaway database. They cover:
+`npm test` runs seven suites:
 
-- Sign-in: expiry, lockout after wrong guesses, single use, hashed storage, throttling, and cross-site request blocking.
-- Permissions: students cannot reach instructor routes, drafts are hidden, and answer keys never reach a student before the reveal.
-- Grading: multiple choice, numeric tolerance, text normalization, and participation credit.
-- Attendance: the rotation, the 20-second grace period, the 60-second expiry, and guess limiting.
-- Live-update delivery, the gradebook totals, daily backups, and 300 students answering at once (about 130 ms on a test machine).
+- **Accounting engine (34 checks).** Formulas (including that they can't run code), random numbers (stable per student, evenly spread, independent of each other), and the grading rules for journal entries, T-accounts, and statements, including partial credit.
+- **Question text (parser).** Reading pasted text, turning questions back into text and reading them again, every starter template, and error messages with line numbers.
+- **The server (76 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
+- **Bad connections (20 checks, plus tests against the real server).** The retry queue driven with a pretend network and clock: back-off timing, retry on reconnect, answers replaced while a request is out, one request at a time, revisions that keep increasing even if the clock steps backwards, refused answers dropped, a signed-out phone keeping its answers, and answers surviving a reload. Then the same queue against the real server with the network failing at the worst moments: a request that never arrives, a request the server saved but whose reply was lost, a request that times out and then lands *after* the student changed their answer, and going offline until the question closes.
+- **Build rules (5 checks).** Things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
+- **Installing (7 checks).** The manifest, every icon file at the size it claims, the iPhone icon having no transparency, the browser-tab icon, and the service-worker rules.
+- **The screens (52 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
 
-I also confirmed these checks catch real mistakes by deliberately breaking three security behaviors (leaking the answer key, never expiring attendance codes, and allowing unlimited sign-in guesses) and watching each get caught.
+I also confirmed the checks catch real mistakes by deliberately breaking thirty-eight behaviors (among them: totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
 
-**Not tested:** how the screens look and behave in a real browser, the Docker image build, email delivery to `@pitt.edu`, and the Cloudflare Tunnel. Expect a small fix or two on first deploy, and run the classroom test above before you depend on it.
+**Not tested:** how the screens actually look and feel in a real browser (layout, tapping and typing on a phone, the dark theme, the accent colors), the install flow on real phones, the Docker image build, email delivery to `@pitt.edu`, and the Cloudflare Tunnel. The screen tests read the HTML a component produces; they can't tell you a button is too small to tap. Expect a small fix or two on first deploy, try a journal entry and a statement on your own phone before class, and run the classroom test above before you depend on it.
 
 Node's built-in SQLite is still marked experimental by the Node project. All access goes through `lib/server/db.js`, so if it ever changes, that is the one file to adjust (the `better-sqlite3` package has a nearly identical API).
+
+## Upgrading from an earlier version
+
+The app converts your data the first time it starts and saves a copy of your database first (`backups/before-v<number>-<date>.db` in your data folder). If you ran the very first version, every old session becomes a session with one class in a section called "Imported classes". Questions that existed before keep working exactly as they did.
 
 ## Not built yet
 
 - Full-screen lock and focus-loss flagging. A web page can request full screen and detect when a student switches tabs, but it cannot truly lock a phone.
-- Accounting simulations (journal entry builder, T-accounts, adjusting entries, financial statements) with randomized numbers per student.
-- Editing or reordering a question after it's created (delete and re-add for now).
-- Grades across all sessions in one table.
+- Grades across all sessions in one table (each session has its own gradebook for now).
 - Manually marking a student present when their phone died.
+- More kinds of accounting problem (for example bank reconciliations, or inventory cost flows with several columns of working). The journal, T-account, and statement types cover a lot, and new kinds slot into the same engine.
 
 ## Updating
 
-Push to Git, then in Portainer open the stack and choose **Pull and redeploy** with the rebuild option. Data lives in the data folder, so it survives updates. Database changes are applied automatically at startup.
+Push to Git, then in Portainer open the stack and choose **Pull and redeploy** with the rebuild option. Data lives in `/opt/docker/class`, so it survives updates. Database changes are applied automatically at startup.
 
 ## Files
 
@@ -162,10 +311,22 @@ Push to Git, then in Portainer open the stack and choose **Pull and redeploy** w
 | `lib/server/api.js` | All HTTP routes and their permissions |
 | `lib/server/events.js` | Live-update nudges |
 | `lib/useLive.js` | Keeps a page fresh |
-| `lib/grading.js` | Gradebook math and copy/CSV export |
-| `app/s/[code]` | Student view |
-| `app/instructor` | Dashboard, control panel, grades |
-| `app/present/[id]` | Projector view |
+| `lib/answerQueue.js` | Holds and retries answers when the connection drops |
+| `app/record` | The student's own attendance and points |
+| `components/ReviewItem.js` | How a student reviews a question afterwards (in class and in My record) |
+| `lib/sim.js` | The accounting engine: formulas, per-student random numbers, answer keys, and grading |
+| `lib/simTemplates.js` | The starter examples in the text editor |
+| `lib/accounts.js` | The chart of accounts students pick from |
+| `lib/questionText.js` | Turns pasted text into questions, and back (used by the browser and the server) |
+| `lib/grading.js` | Copy/CSV export of the gradebook |
+| `lib/theme.js` | Light/dark mode and accent colors |
+| `app/class` | Student pages: your class, and the live class screen |
+| `app/settings` | Name, section, light/dark, accent color |
+| `app/instructor` | Sessions, session editor, class control panel, grades, defaults and sections |
+| `app/present/[runId]` | Projector view |
+| `components/sim/` | The journal, T-account, and statement forms, and how they look marked up |
+| `app/manifest.js`, `public/sw.js`, `public/icons/` | What makes it installable on a phone |
+| `tools/make-icons.py` | Draws the app icon |
 | `app/globals.css` | All styling |
-| `tests/server.test.mjs` | The test suite |
+| `tests/` | The test suites |
 | `Dockerfile`, `docker-compose.yml` | Container build and Portainer stack |

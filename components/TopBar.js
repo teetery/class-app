@@ -8,6 +8,7 @@ export default function TopBar({ profile, children }) {
     await signOut()
     window.location.assign('/login')
   }
+  const instructor = profile?.role === 'instructor'
 
   return (
     <header className="topbar">
@@ -15,15 +16,28 @@ export default function TopBar({ profile, children }) {
         <Link href="/" className="brand">
           Pitt Accounting
         </Link>
-        <div className="topbar-right">
+        <nav className="topbar-right" aria-label="Main">
           {children}
-          {profile && <span className="who">{profile.full_name || profile.email}</span>}
           {profile && (
-            <button type="button" className="btn btn-quiet btn-small" onClick={handleSignOut}>
-              Sign out
-            </button>
+            <>
+              <Link className="btn btn-quiet btn-small" href={instructor ? '/instructor' : '/class'}>
+                {instructor ? 'Sessions' : 'Class'}
+              </Link>
+              {!instructor && (
+                <Link className="btn btn-quiet btn-small" href="/record">
+                  My record
+                </Link>
+              )}
+              <Link className="btn btn-quiet btn-small" href="/settings">
+                Settings
+              </Link>
+              <span className="who">{profile.full_name || profile.email}</span>
+              <button type="button" className="btn btn-secondary btn-small" onClick={handleSignOut}>
+                Sign out
+              </button>
+            </>
           )}
-        </div>
+        </nav>
       </div>
     </header>
   )

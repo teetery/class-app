@@ -7,6 +7,19 @@ const nextConfig = {
   compress: false,
   // Loaded from node_modules at runtime instead of being bundled.
   serverExternalPackages: ['nodemailer'],
+  async headers() {
+    return [
+      {
+        // A cached service worker would keep phones on an old version of the app.
+        source: '/sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
+          { key: 'Service-Worker-Allowed', value: '/' },
+        ],
+      },
+    ]
+  },
 }
 
 module.exports = nextConfig

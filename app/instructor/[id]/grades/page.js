@@ -1,11 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
 import { api } from '@/lib/api'
-import { buildGradebook, toCSV, toMatrix, toTSV } from '@/lib/grading'
+import { dateLabel } from '@/lib/format'
+import { toCSV, toMatrix, toTSV } from '@/lib/grading'
+import { useLive } from '@/lib/useLive'
 import { useProfile } from '@/lib/useProfile'
 
 export default function GradesPage() {
@@ -13,34 +15,29 @@ export default function GradesPage() {
   const { profile, loading } = useProfile()
   const isInstructor = profile?.role === 'instructor'
 
-  const [session, setSession] = useState(null)
-  const [raw, setRaw] = useState(null)
+  const [book, setBook] = useState(null)
   const [error, setError] = useState('')
   const [perQuestion, setPerQuestion] = useState(true)
+  const [section, setSection] = useState('')
   const [copied, setCopied] = useState(false)
 
   const load = useCallback(async () => {
-    setError('')
     try {
-      const d = await api(`/instructor/sessions/${id}/grades`)
-      setSession(d.session)
-      setRaw({
-        questions: d.questions,
-        responses: d.responses,
-        attendance: d.attendance,
-        profiles: d.profiles,
-      })
+      setBook(await api(`/instructor/sessions/${id}/grades`))
+      setError('')
     } catch (err) {
       setError(err.message || 'Could not load grades.')
     }
   }, [id])
 
-  useEffect(() => {
-    if (isInstructor) load()
-  }, [isInstructor, load])
+  useLive(load, { enabled: isInstructor, pollMs: 15000 })
 
-  const book = useMemo(() => (raw ? buildGradebook(raw) : null), [raw])
-  const matrix = useMemo(() => (book ? toMatrix(book, { perQuestion }) : null), [book, perQuestion])
+  const sections = useMemo(() => (book ? [...new Set(book.runs.map((r) => r.section))] : []), [book])
+  const view = useMemo(() => {
+    if (!book) return null
+    return section ? { ...book, rows: book.rows.filter((r) => r.section.split(', ').includes(section)) } : book
+  }, [book, section])
+  const matrix = useMemo(() => (view ? toMatrix(view, { perQuestion }) : null), [view, perQuestion])
 
   async function copyTable() {
     const text = toTSV(matrix)
@@ -62,14 +59,14 @@ export default function GradesPage() {
     const blob = new Blob([toCSV(matrix)], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    const safe = (session?.title || 'grades').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
+    const safe = (book?.session.title || 'grades').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '')
     a.href = url
-    a.download = `${safe || 'grades'}.csv`
+    a.download = `${safe || 'grades'}${section ? '-' + section.replace(/[^a-z0-9]+/gi, '-') : ''}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
 
-  if (loading) {
+  if (loading || !profile) {
     return (
       <>
         <TopBar />
@@ -77,7 +74,6 @@ export default function GradesPage() {
       </>
     )
   }
-
   if (!isInstructor) {
     return (
       <>
@@ -85,7 +81,7 @@ export default function GradesPage() {
         <main className="wrap wrap-narrow">
           <div className="card stack">
             <h1 className="card-title">Instructors only</h1>
-            <Link className="btn" href="/join">Go to student view</Link>
+            <Link className="btn" href="/class">Back</Link>
           </div>
         </main>
       </>
@@ -94,74 +90,63 @@ export default function GradesPage() {
 
   return (
     <>
-      <TopBar profile={profile}>
-        <Link className="btn btn-quiet btn-small" href={`/instructor/${id}`}>Back to session</Link>
-      </TopBar>
+      <TopBar profile={profile} />
       <main className="wrap wrap-wide stack-lg">
         <header className="control-head">
-          <div className="grow">
-            <h1 className="page-title">Grades{session ? `: ${session.title}` : ''}</h1>
+          <div className="grow stack" style={{ gap: 6 }}>
+            <Link href={`/instructor/${id}`} className="small">Back to the session</Link>
+            <h1 className="page-title">Grades{book ? `: ${book.session.title}` : ''}</h1>
             {book && (
               <p className="muted">
-                {book.rows.length} {book.rows.length === 1 ? 'student' : 'students'},{' '}
-                {book.possible} points possible
+                {view.rows.length} {view.rows.length === 1 ? 'student' : 'students'}.{' '}
+                {book.runs.map((r) => `${r.section} (${dateLabel(r.started_at)})`).join(', ') || 'No classes have been run yet.'}
               </p>
             )}
           </div>
-          <div className="row row-wrap">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={perQuestion}
-                onChange={(e) => setPerQuestion(e.target.checked)}
-              />
-              <span>Include each question</span>
-            </label>
-            <button className="btn" onClick={copyTable} disabled={!book}>
-              {copied ? 'Copied' : 'Copy for spreadsheet'}
-            </button>
-            <button className="btn btn-secondary" onClick={downloadCsv} disabled={!book}>
-              Download CSV
-            </button>
-          </div>
         </header>
+
+        <div className="row row-wrap">
+          {sections.length > 1 && (
+            <select className="select" style={{ width: 'auto' }} aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)}>
+              <option value="">All sections</option>
+              {sections.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={perQuestion} onChange={(e) => setPerQuestion(e.target.checked)} />
+            <span>Include each question</span>
+          </label>
+          <button className="btn" onClick={copyTable} disabled={!view}>{copied ? 'Copied' : 'Copy for spreadsheet'}</button>
+          <button className="btn btn-secondary" onClick={downloadCsv} disabled={!view}>Download CSV</button>
+        </div>
 
         {error && <p className="error" role="alert">{error}</p>}
         {!book && !error && <p className="muted">Loading…</p>}
+        {book && book.runs.length > 0 && <p className="muted small">If a section ran this session more than once, each student’s best score on each question counts. A blank means that student’s class never asked the question.</p>}
 
-        {book && book.rows.length === 0 && (
-          <p className="muted">No one has checked in or answered yet.</p>
-        )}
-
-        {book && book.rows.length > 0 && (
+        {view && view.rows.length > 0 && (
           <div className="table-wrap">
             <table className="ledger">
               <thead>
                 <tr>
                   <th scope="col">Student</th>
                   <th scope="col">Username</th>
+                  <th scope="col">Section</th>
                   <th scope="col" className="num">Attended</th>
-                  {perQuestion &&
-                    book.columns.map((c) => (
-                      <th scope="col" className="num" key={c.q.id}>{c.label}</th>
-                    ))}
+                  {perQuestion && view.columns.map((c) => <th scope="col" className="num" key={c.id}>{c.label}</th>)}
                   <th scope="col" className="num">Points</th>
                   <th scope="col" className="num">Percent</th>
                 </tr>
               </thead>
               <tbody>
-                {book.rows.map((r) => (
+                {view.rows.map((r) => (
                   <tr key={r.id}>
                     <th scope="row">{r.name || <span className="muted">No name</span>}</th>
                     <td>{r.username}</td>
+                    <td>{r.section}</td>
                     <td className="num">{r.attended ? 'Yes' : 'No'}</td>
-                    {perQuestion &&
-                      book.columns.map((c) => (
-                        <td className="num" key={c.q.id}>
-                          {r.scores[c.q.id] === undefined ? '–' : r.scores[c.q.id]}
-                        </td>
-                      ))}
-                    <td className="num">{r.earned}</td>
+                    {perQuestion && view.columns.map((c) => <td className="num" key={c.id}>{r.scores[c.id] == null ? '–' : r.scores[c.id]}</td>)}
+                    <td className="num">{r.earned} / {r.possible}</td>
                     <td className="num">{r.percent}%</td>
                   </tr>
                 ))}
@@ -169,6 +154,7 @@ export default function GradesPage() {
             </table>
           </div>
         )}
+        {view && view.rows.length === 0 && book.runs.length > 0 && <p className="muted">No students to show yet.</p>}
       </main>
     </>
   )
