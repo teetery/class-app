@@ -24,6 +24,7 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
     initial?.timer_seconds == null ? 'default' : initial.timer_seconds === 0 ? 'none' : 'custom'
   )
   const [timerSecs, setTimerSecs] = useState(initial?.timer_seconds ? String(initial.timer_seconds) : '')
+  const [explanation, setExplanation] = useState(initial?.explanation ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -39,6 +40,7 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
     setNoAnswer(false)
     setTimerMode('default')
     setTimerSecs('')
+    setExplanation('')
     setPp(num(settings.default_points_participation))
     setPc(num(settings.default_points_correct))
   }
@@ -93,6 +95,7 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
         points_participation: pointsP,
         points_correct: pointsC,
         timer_seconds: timer,
+        explanation: explanation.trim(),
       })
       if (!editing) reset()
     } catch (err) {
@@ -191,6 +194,11 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
       <p className="hint">
         Any answer earns the first number. Only a correct answer also earns the second. A question worth 1 + 1 gives an incorrect student 1 of 2.
       </p>
+
+      <div className="field">
+        <label htmlFor="explanation">Explanation (optional)</label>
+        <textarea id="explanation" className="textarea" rows={2} maxLength={1000} placeholder="Why is that the answer? Students see this after you show the answer." value={explanation} onChange={(e) => setExplanation(e.target.value)} />
+      </div>
 
       <div className="field">
         <label htmlFor="timer">Time limit</label>

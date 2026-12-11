@@ -41,6 +41,8 @@ const { createSession: makeLogin } = await imp('lib/server/auth.js')
 const { subscribe } = await imp('lib/server/events.js')
 const { toMatrix, toTSV, toCSV } = await imp('lib/grading.js')
 const sim = await imp('lib/sim.js')
+const rec = await imp('lib/server/records.js')
+const cph = await imp('lib/server/cipher.js')
 const { createAnswerQueue } = await imp('lib/answerQueue.js')
 const { TEMPLATES } = await imp('lib/simTemplates.js')
 
@@ -154,16 +156,16 @@ await test('existing data is carried into the new structure, and a backup is kep
   const rqs = Object.fromEntries(dbmod.all('SELECT question_id, status, reveal FROM run_questions WHERE run_id = ?', 'sess1').map((r) => [r.question_id, [r.status, r.reveal]]))
   assert.deepEqual(rqs, { q1: ['closed', 1], q2: ['closed', 0] })
 
-  // answers and attendance moved over with their scores
-  const resp = dbmod.all('SELECT question_id, run_id, score FROM responses ORDER BY question_id')
-  assert.deepEqual(resp.map((r) => ({ ...r })), [
+  // answers and attendance moved over with their scores (read back through the encryption)
+  const resp = dbmod.all('SELECT * FROM responses ORDER BY question_id').map(rec.openResponse)
+  assert.deepEqual(resp.map((r) => ({ question_id: r.question_id, run_id: r.run_id, score: r.score })), [
     { question_id: 'q1', run_id: 'sess1', score: 2 },
     { question_id: 'q2', run_id: 'sess1', score: 1 },
   ])
   assert.equal(q('SELECT COUNT(*) AS n FROM attendance WHERE run_id = ?', 'sess1').n, 1)
 
   // version 3: answers gain a partial-credit value, backfilled from what was recorded (correct = 1, no right answer = none)
-  assert.deepEqual(dbmod.all('SELECT question_id, credit FROM responses ORDER BY question_id').map((r) => ({ ...r })), [
+  assert.deepEqual(dbmod.all('SELECT * FROM responses ORDER BY question_id').map(rec.openResponse).map((r) => ({ question_id: r.question_id, credit: r.credit })), [
     { question_id: 'q1', credit: 1 },
     { question_id: 'q2', credit: null },
   ])
@@ -182,9 +184,27 @@ await test('existing data is carried into the new structure, and a backup is kep
   assert.equal(dbmod.all('PRAGMA foreign_key_check').length, 0)
   const backups = fs.readdirSync(path.join(process.env.DATA_DIR, 'backups')).filter((f) => f.startsWith('before-v2-'))
   assert.equal(backups.length, 1, 'a copy was saved before upgrading')
-  const copy = new DatabaseSync(path.join(process.env.DATA_DIR, 'backups', backups[0]), { readOnly: true })
-  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM class_sessions').get().n, 1)
+  assert.ok(backups[0].endsWith('.db.enc'), 'and it is encrypted')
+  const opened = cph.cipher().decryptBytes(fs.readFileSync(path.join(process.env.DATA_DIR, 'backups', backups[0])))
+  const plainCopy = path.join(process.env.DATA_DIR, 'restored-check.db')
+  fs.writeFileSync(plainCopy, opened)
+  const copy = new DatabaseSync(plainCopy, { readOnly: true })
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM class_sessions').get().n, 1, 'with the old structure and the old data inside')
+  assert.equal(copy.prepare("SELECT email FROM users WHERE id = 'u1'").get().email, 'old1@pitt.edu')
   copy.close()
+  fs.rmSync(plainCopy)
+
+  // ---- the old plain text is gone from the files, not just hidden ----
+  const u = rec.openUser(dbmod.get("SELECT * FROM users WHERE id = 'u1'"))
+  assert.deepEqual([u.email, u.full_name], ['old1@pitt.edu', 'Olive Old'], 'still readable through the app')
+  dbmod.run('PRAGMA wal_checkpoint(TRUNCATE)')
+  for (const f of ['class.db', 'class.db-wal']) {
+    const file = path.join(process.env.DATA_DIR, f)
+    if (!fs.existsSync(file)) continue
+    const bytes = fs.readFileSync(file).toString('latin1')
+    for (const secret of ['old1@pitt.edu', 'Olive Old', '{"text":"hi"}']) assert.ok(!bytes.includes(secret), `${f} still contains ${secret}`)
+  }
+  assert.ok(!fs.readdirSync(path.join(process.env.DATA_DIR, 'backups')).some((f) => f.endsWith('.db')), 'no readable backup copies are left behind')
 })
 
 // ===========================================================================
@@ -239,7 +259,8 @@ await test('codes and session tokens are stored hashed', async () => {
   resetRateLimits()
   await call('POST', '/auth/request', { body: { email: 'hash@pitt.edu' } })
   const code = lastCode('hash@pitt.edu')
-  const row = dbmod.get('SELECT * FROM login_codes WHERE email = ?', 'hash@pitt.edu')
+  const row = dbmod.get('SELECT * FROM login_codes WHERE email = ?', rec.emailKey('hash@pitt.edu'))
+  assert.ok(!row.email.includes('hash'), 'a pending sign-in is filed under a fingerprint, not the address')
   assert.notEqual(row.code_hash, code)
   assert.equal(row.code_hash.length, 64)
   const cookie = await signIn('tok@pitt.edu')
@@ -532,7 +553,7 @@ await test('a correct answer earns both kinds of points; a wrong one earns only 
 await test('students can change an answer while open, without making a second record', async () => {
   const r = await answer(people.bob, run1.id, Q.mc.id, { index: 1 })
   assert.equal(r.data.results[Q.mc.id].score, 3)
-  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM responses WHERE question_id = ? AND student_id = (SELECT id FROM users WHERE email = ?)', Q.mc.id, 'bob@pitt.edu').n, 1)
+  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM responses WHERE question_id = ? AND student_id = (SELECT id FROM users WHERE email = ?)', Q.mc.id, rec.emailKey('bob@pitt.edu')).n, 1)
   await answer(people.bob, run1.id, Q.mc.id, { index: 0 }) // back to wrong, for the grade tests
 })
 
@@ -637,7 +658,7 @@ const mcBody = (o) => ({
 const putMc = (o) => call('PUT', `/instructor/questions/${Q.mc.id}`, { cookie: prof, body: mcBody(o) })
 
 await test('correcting an answer key re-scores everyone who already answered', async () => {
-  const sc = (email) => dbmod.get('SELECT score, is_correct FROM responses WHERE run_id = ? AND question_id = ? AND student_id = (SELECT id FROM users WHERE email = ?)', run1.id, Q.mc.id, email)
+  const sc = (email) => rec.openResponse(dbmod.get('SELECT * FROM responses WHERE run_id = ? AND question_id = ? AND student_id = (SELECT id FROM users WHERE email = ?)', run1.id, Q.mc.id, rec.emailKey(email)))
   assert.equal(sc('amy@pitt.edu').score, 3)
   assert.equal(sc('bob@pitt.edu').score, 1)
   // oops: the key should have been "Wages Payable" (index 2). Fix it.
@@ -846,7 +867,7 @@ console.log('Running the same session again')
 
 let run2
 await test('the same session runs for another section without disturbing earlier scores', async () => {
-  const amyScores = () => dbmod.all('SELECT question_id, score FROM responses WHERE run_id = ? AND student_id = (SELECT id FROM users WHERE email = ?) ORDER BY question_id', run1.id, 'amy@pitt.edu').map((r) => ({ ...r }))
+  const amyScores = () => dbmod.all('SELECT * FROM responses WHERE run_id = ? AND student_id = (SELECT id FROM users WHERE email = ?) ORDER BY question_id', run1.id, rec.emailKey('amy@pitt.edu')).map(rec.openResponse).map((r) => ({ question_id: r.question_id, score: r.score }))
   const amyBefore = amyScores()
   // Section 2 still has the quiz running; the app refuses a second class there until it ends
   const blocked = await call('POST', `/instructor/sessions/${live.id}/runs`, { cookie: prof, body: { section_id: S.b.id } })
@@ -1113,7 +1134,7 @@ await test('after the reveal each student sees THEIR key and a line-by-line revi
 })
 
 await test('changing the scenario’s numbers re-scores everyone, and changing them back restores their grades', async () => {
-  const score = () => dbmod.get('SELECT credit, score FROM responses WHERE run_id = ? AND question_id = ? AND student_id = ?', acctRun.id, A.j.id, ids.amy)
+  const score = () => rec.openResponse(dbmod.get('SELECT * FROM responses WHERE run_id = ? AND question_id = ? AND student_id = ?', acctRun.id, A.j.id, ids.amy))
   assert.equal(score().credit, 1)
   const original = await textOf(acct.id)
   const edited = original.replace('let rate = random 150..250 step 10', 'let rate = random 1000..2000 step 10')
@@ -1453,6 +1474,73 @@ await test('attendance and scores across the semester, released only as answers 
   await call('PATCH', '/me', { cookie: hugo, body: { section_ids: [S.a.id] } })
 })
 
+await test('an explanation reaches students, the projector and their record only once the answer is shown', async () => {
+  resetRateLimits()
+  const WHY = 'Because the wages are owed but not yet paid, a liability is recorded.'
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Explain section' } })).data.section
+  const stu = await signIn('exp1@pitt.edu', '10.6.0.1')
+  await call('PATCH', '/me', { cookie: stu, body: { section_ids: [sec.id] } })
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Explain', mode: 'live' } })).data.session.id
+
+  // written from the form, and from the text format
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 }, explanation: `  ${WHY}  ` })).data.question
+  await call('POST', `/instructor/sessions/${sid}/import`, { cookie: prof, body: { text: '1. Plain number?\nanswer: 5\nexplain: Five, because 2 + 3.' } })
+  const listed = (await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions
+  assert.deepEqual(listed.map((x) => x.explanation), [WHY, 'Five, because 2 + 3.'], 'saved (trimmed) and visible to the instructor')
+  const text = (await call('GET', `/instructor/sessions/${sid}/questions-text`, { cookie: prof })).data.text
+  assert.match(text, /explain: Because the wages are owed/, 'and it is part of the text view')
+
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  await call('POST', `/runs/${run.id}/answers`, { cookie: stu, body: { answers: { [q.id]: { index: 0 } } } })
+  const state = async () => (await call('GET', `/runs/${run.id}/state`, { cookie: stu })).data
+  const focus = async () => (await call('GET', `/instructor/runs/${run.id}/present`, { cookie: prof })).data.focus
+  const record = async () => (await call('GET', `/my/history/${sid}`, { cookie: stu })).data
+
+  // open: nowhere in what the student receives, and nothing on the projector
+  assert.ok(!JSON.stringify(await state()).includes('liability'), 'not in the student state while open')
+  assert.equal((await focus()).explanation, null)
+
+  // closed but not revealed: still hidden everywhere
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  assert.ok(!JSON.stringify(await state()).includes('liability'), 'not once it has closed')
+  assert.equal((await focus()).explanation, null)
+  assert.ok(!JSON.stringify(await record()).includes('liability'), 'and not in the record')
+
+  // a poll has no answer to show, so it appears in the record straight away, and its note must not come with it
+  const poll = (await add(sid, { kind: 'mc', prompt: 'A poll', choices: ['x', 'y'], explanation: 'POLLNOTE-should-stay-hidden' })).data.question
+  await open(run.id, { question_ids: [poll.id], seconds: 0 })
+  await call('POST', `/runs/${run.id}/answers`, { cookie: stu, body: { answers: { [poll.id]: { index: 0 } } } })
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  assert.ok((await record()).questions.some((x) => x.question.id === poll.id), 'the poll is in the record')
+  assert.ok(!JSON.stringify(await record()).includes('POLLNOTE'), 'without its note')
+  assert.ok(!JSON.stringify(await state()).includes('POLLNOTE'))
+
+  // revealed: now it arrives, in all three places (the instructor puts the question back on the projector first)
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { focus_question_id: q.id } })
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${q.id}`, { cookie: prof, body: { reveal: true } })
+  assert.equal((await state()).explanations[q.id], WHY)
+  assert.equal((await focus()).explanation, WHY)
+  assert.equal((await record()).questions.find((x) => x.question.id === q.id).explanation, WHY)
+
+  // hidden again if the instructor takes the answer back
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${q.id}`, { cookie: prof, body: { reveal: false } })
+  assert.deepEqual((await state()).explanations, {})
+  assert.equal((await focus()).explanation, null)
+
+  // changing it (or clearing it) from the form
+  assert.equal((await call('PUT', `/instructor/questions/${q.id}`, { cookie: prof, body: { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 }, explanation: 'A new reason.' } })).status, 200)
+  assert.equal((await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions[0].explanation, 'A new reason.')
+  await call('PUT', `/instructor/questions/${q.id}`, { cookie: prof, body: { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 }, explanation: '   ' } })
+  assert.equal((await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions[0].explanation, null)
+
+  // and the limits
+  const tooLong = await add(sid, { kind: 'text', prompt: 'Long', explanation: 'x'.repeat(1001) })
+  assert.equal(tooLong.status, 400)
+  assert.match(tooLong.data.error, /1000 characters/)
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })).status, 200)
+})
+
 await test('a delayed older answer cannot overwrite a newer one (a retry on bad Wi-Fi is safe)', async () => {
   resetRateLimits()
   const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Bad wifi section' } })).data.section
@@ -1463,7 +1551,7 @@ await test('a delayed older answer cannot overwrite a newer one (a retry on bad 
   const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
   await open(run.id, {})
   const send = (answers, revs) => call('POST', `/runs/${run.id}/answers`, { cookie: people.zoe, body: { answers, revs } })
-  const stored = (q) => dbmod.get('SELECT answer, rev, score FROM responses WHERE run_id = ? AND question_id = ?', run.id, q.id)
+  const stored = (q) => rec.openResponse(dbmod.get('SELECT * FROM responses WHERE run_id = ? AND question_id = ?', run.id, q.id))
   const idx = (q) => JSON.parse(stored(q).answer).index
 
   // the newer answer (rev 2000) arrives first, then the older one that was stuck on the way
@@ -1527,7 +1615,7 @@ await test('end to end: the phone’s retry queue against the real server, with 
   const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
   await open(run.id, { question_ids: [q.id], seconds: 0 })
 
-  const stored = () => dbmod.all('SELECT answer, score FROM responses WHERE run_id = ? AND question_id = ?', run.id, q.id).map((r) => ({ index: JSON.parse(r.answer).index, score: r.score }))
+  const stored = () => dbmod.all('SELECT * FROM responses WHERE run_id = ? AND question_id = ?', run.id, q.id).map(rec.openResponse).map((r) => ({ index: JSON.parse(r.answer).index, score: r.score }))
   const netError = (msg = 'No connection.') => Object.assign(new Error(msg), { status: 0, retryable: true })
 
   // a phone: a retry queue whose "send" goes to the real server, and a network we can break on demand
@@ -1633,7 +1721,8 @@ await test('300 students answering a quiz at once', async () => {
   const cookies = []
   for (let i = 0; i < 300; i++) {
     const id = `user-${i}`
-    dbmod.run('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)', id, `load${i}@pitt.edu`, new Date().toISOString())
+    const sealed = rec.sealUser(id, { email: `load${i}@pitt.edu` })
+    dbmod.run('INSERT INTO users (id, email, created_at, sealed) VALUES (?, ?, ?, ?)', id, sealed.email, new Date().toISOString(), sealed.sealed)
     dbmod.run('INSERT INTO user_sections (user_id, section_id) VALUES (?, ?)', id, sec.id)
     cookies.push(`pc_session=${makeLogin(id)}`)
   }
@@ -1670,7 +1759,8 @@ await test('300 students each answer a randomized financial statement, graded ag
   const people_ = []
   for (let i = 0; i < 300; i++) {
     const id = `stmt-user-${i}`
-    dbmod.run('INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)', id, `stmt${i}@pitt.edu`, new Date().toISOString())
+    const sealed = rec.sealUser(id, { email: `stmt${i}@pitt.edu` })
+    dbmod.run('INSERT INTO users (id, email, created_at, sealed) VALUES (?, ?, ?, ?)', id, sealed.email, new Date().toISOString(), sealed.sealed)
     dbmod.run('INSERT INTO user_sections (user_id, section_id) VALUES (?, ?)', id, sec.id)
     people_.push({ id, cookie: `pc_session=${makeLogin(id)}` })
   }
@@ -1686,14 +1776,22 @@ await test('300 students each answer a randomized financial statement, graded ag
   assert.ok(ms < 4000)
 })
 
-await test('daily backup is a complete, readable copy', async () => {
+await test('the daily backup is encrypted, and complete once decrypted with the key', async () => {
   process.env.BACKUP_DIR = path.join(work, 'backups')
   const target = dbmod.backupIfDue()
+  assert.ok(target.endsWith('.db.enc'))
   assert.ok(fs.existsSync(target))
-  const copy = new DatabaseSync(target, { readOnly: true })
+  const raw = fs.readFileSync(target)
+  assert.ok(!raw.includes(Buffer.from('SQLite format 3')), 'the file does not even look like a database')
+  assert.ok(!raw.includes(Buffer.from('@pitt.edu')), 'and holds no email addresses in the clear')
+  const restored = path.join(work, 'restored.db')
+  fs.writeFileSync(restored, cph.cipher().decryptBytes(raw))
+  const copy = new DatabaseSync(restored, { readOnly: true })
   assert.ok(copy.prepare('SELECT COUNT(*) AS n FROM responses').get().n >= 1500)
   copy.close()
+  fs.rmSync(restored)
   assert.equal(dbmod.backupIfDue(), target, 'second call the same day does nothing new')
+  assert.ok(!fs.readdirSync(process.env.BACKUP_DIR).some((f) => !f.endsWith('.db.enc')), 'no plain working copy is left behind')
 })
 
 await test('deleting a session or a run cleans up after itself', async () => {

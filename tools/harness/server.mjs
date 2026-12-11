@@ -25,6 +25,7 @@ Object.assign(process.env, {
   APP_SECRET: 'harness-secret-that-is-at-least-thirty-two-chars',
   INSTRUCTOR_EMAILS: 'prof@pitt.edu',
   DISABLE_BACKUPS: '1',
+  DB_ENCRYPTION_KEY: process.env.DB_ENCRYPTION_KEY || 'J0FU9sLCe5iAt4Ai1g4Mr++E3jbk+IvmnRQtX0I8HXw=',
   COOKIE_SECURE: '0',
   APP_ORIGIN: `http://localhost:${port}`,
   NODE_ENV: 'test',

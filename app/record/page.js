@@ -209,7 +209,7 @@ function SessionRecord({ s, mode }) {
           {detail && (
             <ul className="review-list">
               {detail.questions.map((x) => (
-                <ReviewItem key={x.question.id} q={x.question} response={x.response} correct={x.key} review={x.review} />
+                <ReviewItem key={x.question.id} q={x.question} response={x.response} correct={x.key} review={x.review} explanation={x.explanation} />
               ))}
             </ul>
           )}

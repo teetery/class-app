@@ -271,3 +271,44 @@ id: keepme`)
 }
 console.log('accounting problems in the parser: all tests passed')
 fs.rmSync(work, { recursive: true, force: true })
+
+// ---------------------------------------------------------------------------
+// Explanations
+// ---------------------------------------------------------------------------
+{
+  const text = `1. Which account is credited when wages are accrued?
+A. Cash
+B. Wages Expense
+C. Wages Payable *
+explain: The wages are owed but not yet paid, so a liability is recorded, not cash going out.
+points: 1 + 2
+
+2. How much should be accrued?
+answer: 540
+explanation: 3 days at $180 per day.`
+  const r = parseQuestionText(text, { participation: 1, correct: 1 })
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.questions[0].explanation, 'The wages are owed but not yet paid, so a liability is recorded, not cash going out.')
+  assert.equal(r.questions[1].explanation, '3 days at $180 per day.', 'the long word "explanation:" works too')
+  const noExplain = parseQuestionText('1. Plain question?\nA. a *\nB. b', { participation: 1, correct: 1 })
+  assert.equal(noExplain.questions[0].explanation, null)
+
+  // it survives being written back out and read in again
+  const back = formatQuestions(r.questions.map((q) => ({ ...q, id: null })), [])
+  assert.match(back, /explain: The wages are owed/)
+  const again = parseQuestionText(back, { participation: 1, correct: 1 })
+  assert.deepEqual(again.errors, [])
+  assert.deepEqual(again.questions.map((q) => q.explanation), r.questions.map((q) => q.explanation))
+
+  // problems are reported on the right line
+  assert.match(parseQuestionText('1. Q?\nanswer: 5\nexplain:', { participation: 1, correct: 1 }).errors[0].message, /needs some text/)
+  const twice = parseQuestionText('1. Q?\nanswer: 5\nexplain: one\nexplain: two', { participation: 1, correct: 1 })
+  assert.match(twice.errors[0].message, /appears twice/)
+  const long = parseQuestionText('1. Q?\nanswer: 5\nexplain: ' + 'x'.repeat(1001), { participation: 1, correct: 1 })
+  assert.match(long.errors[0].message, /longer than 1000/)
+  // a question whose own text happens to say "Explain" is untouched
+  const prompt = parseQuestionText('1. Explain why accruals matter.\nanswer: accrual', { participation: 1, correct: 1 })
+  assert.deepEqual(prompt.errors, [])
+  assert.equal(prompt.questions[0].prompt, 'Explain why accruals matter.')
+  console.log('explanations in the text format: all tests passed')
+}

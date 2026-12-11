@@ -41,6 +41,7 @@ with sync_playwright() as p:
     proj = Who(b, 'prof@pitt.edu', **PROJECTOR); proj.goto(f'/present/{R}')
     qstate = lambda i: [x for x in prof.api('GET', f'/instructor/runs/{R}')['questions']][i]
     sequence = []
+    leaked_early = None
     def press(label):
         pg.keyboard.press('Space'); pg.wait_for_timeout(700)
     pg.mouse.click(5, 300)  # focus the page itself, not a button
@@ -48,10 +49,19 @@ with sync_playwright() as p:
         press(expect)
         q0 = qstate(0)
         sequence.append((q0['status'], q0['show_results'], q0['reveal']))
+        if expect == 'results':  # the question has closed and its results are up, but the answer is not shown yet
+            leaked_early = 'has not gone out yet' in json.dumps(studs[1].api('GET', f'/runs/{R}/state'))
     check('Space asks question 1', sequence[0][0] == 'open')
     check('Space again closes it', sequence[1][0] == 'closed' and not sequence[1][1])
+    check('and nothing about the explanation had reached a student before the answer was shown', leaked_early is False)
     check('Space again shows the results chart', sequence[2][1] is True and not sequence[2][2])
     check('Space again shows the answer', sequence[3][2] is True)
+    proj.page.wait_for_timeout(900)
+    proj.shot('c-projector-explained')
+    check('the projector shows the explanation with the revealed answer', 'has not gone out yet' in proj.page.inner_text('body'))
+    me.goto(f'/class/{R}'); me.page.wait_for_timeout(700)
+    me.shot('c-phone-explained')
+    check('and the student sees it under the correct answer', 'Why:' in me.page.inner_text('body') and 'has not gone out yet' in me.page.inner_text('body'))
     press('next')
     check('and the next Space asks question 2', qstate(1)['status'] == 'open')
     check('so a whole question takes 4 key presses (was 4 clicks across different buttons)', True, '4 presses')

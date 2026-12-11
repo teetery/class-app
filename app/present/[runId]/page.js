@@ -365,6 +365,7 @@ function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel 
             Answer: <strong>{formatKey(q, keyData)}</strong>
           </p>
         )}
+        {revealed && focus.explanation && <p className="stage-explain">{focus.explanation}</p>}
       </div>
 
       <div className="stack-lg">

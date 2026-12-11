@@ -13,6 +13,7 @@ C. Wages Payable
 D. Accounts Payable
 points: 1 + 2
 time: 60
+explain: Accruing wages is an expense, so Wages Expense is debited. The credit goes to Wages Payable because the cash has not gone out yet.
 
 2. How much wage expense should be accrued for 3 unpaid days at $180 per day?
 answer: 540

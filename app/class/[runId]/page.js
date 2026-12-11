@@ -89,7 +89,7 @@ export default function StudentRunPage() {
     )
   }
 
-  const { run, questions, responses, keys, reviews, chart, checkedInAt } = data
+  const { run, questions, responses, keys, reviews, explanations, chart, checkedInAt } = data
   const isQuiz = run.mode === 'quiz'
   const closed = questions.filter((q) => q.status === 'closed')
   const reviewList = isQuiz ? closed : [...closed].reverse()
@@ -148,7 +148,7 @@ export default function StudentRunPage() {
             <h2 className="section-title">{isQuiz ? 'Your quiz' : 'Earlier questions'}</h2>
             <ul className="review-list">
               {reviewList.map((q) => (
-                <ReviewItem key={q.id} q={q} response={responses[q.id]} correct={keys[q.id]} review={reviews?.[q.id]} />
+                <ReviewItem key={q.id} q={q} response={responses[q.id]} correct={keys[q.id]} review={reviews?.[q.id]} explanation={explanations?.[q.id]} />
               ))}
             </ul>
           </section>

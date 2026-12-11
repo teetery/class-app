@@ -269,6 +269,7 @@ export default function SessionEditor() {
                           {q.correct ? <>Answer: <strong>{formatKey(q, q.correct)}</strong></> : <span className="muted">No right answer</span>}
                           {q.defs.length > 0 && <span className="muted"> Random numbers for each student.</span>}
                         </p>
+                        {q.explanation && <p className="muted small qrow-meta">Explanation: {q.explanation}</p>}
                         <div className="row row-wrap qrow-actions">
                           {needsText(q) ? (
                             <button className="btn btn-secondary btn-small" onClick={() => { setFocusId(q.id); setTab('text') }}>Edit as text</button>

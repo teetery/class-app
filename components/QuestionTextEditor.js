@@ -243,6 +243,7 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
             <li><span className="mono">answer: 12,500 ± 1</span>: a number, with how far off still counts as correct (the tolerance is optional)</li>
             <li><span className="mono">answer: Accounts Receivable | A/R</span>: short text; separate accepted answers with |</li>
             <li><span className="mono">points: 1 + 2</span>: 1 for answering, 2 more for a correct answer. A single number is the points for a correct answer</li>
+            <li><span className="mono">explain: The wages are owed but unpaid, so it is a liability.</span>: a note students see after you show the answer</li>
             <li><span className="mono">time: 90</span>: seconds (also 1:30 or 2m). <span className="mono">time: none</span> for no limit</li>
             <li><span className="mono">type: text</span>: force a short-text answer when the answer looks like a number, such as a year</li>
           </ul>

@@ -19,6 +19,8 @@ It runs on your own server as a single container that keeps all its data in one 
 - **Grades** for each session: attendance, points per question, total and percent, including students who were absent. One click copies the table for a spreadsheet or Canvas, or downloads a CSV.
 - **Light and dark mode, and an accent color.** Everyone picks their own in Settings; it follows them to any device.
 - **Installable on a phone.** Students can add it to their home screen and it opens like an app, with its own icon.
+- **Student data is encrypted.** Names, emails, answers and grades are sealed in the database, and every backup is encrypted. You hold the key. See "Encryption of student data".
+- **Explanations.** Add a short "why" to any question; students see it on their phones, and it appears on the projector, once you show the answer.
 - **A "My record" page for students.** Their attendance and points, class by class, with the same marked-up review they saw in class. It matches your gradebook exactly, and you choose what it shows.
 - **Bad Wi-Fi doesn't lose answers.** If a phone's connection drops while someone submits, the answer is held on the phone, the screen says plainly that it is *not saved yet*, and it is retried automatically (and the moment the phone is back online). Even closing the page doesn't lose it.
 
@@ -84,6 +86,7 @@ If something else on the server already uses port 3000, set `APP_PORT` in step 4
    | Variable | What to put |
    | --- | --- |
    | `APP_SECRET` | A long random string: `openssl rand -base64 48` |
+   | `DB_ENCRYPTION_KEY` | The key that encrypts student data: `openssl rand -base64 32`. **Save a copy in your password manager before you do anything else.** See "Encryption of student data" below. |
    | `APP_ORIGIN` | `https://class.pittaccounting.com` |
    | `INSTRUCTOR_EMAILS` | Your `@pitt.edu` address (comma-separate TAs) |
    | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | From your email service |
@@ -136,6 +139,7 @@ B. Wages Expense *
 C. Wages Payable
 points: 1 + 2
 time: 90
+explain: The wages are owed but not yet paid, so the credit is a liability.
 
 2. How much wage expense should be accrued?
 answer: 12,500 ± 1
@@ -151,6 +155,7 @@ B. Not yet
 - Start each question with a number. Mark the correct choice with `*`.
 - `answer:` is for number and short-text questions. A number can take a tolerance (`± 1`); short text can list several accepted answers separated by `|`.
 - A question with no `*` and no `answer:` has no right answer, so it earns only participation points.
+- `explain: Wages are owed but unpaid, so the credit is Wages Payable.` is a note students see **after you show the answer** (up to 1000 characters). It appears with the answer on their phones, on the projector, and in their record, and never before. It goes with questions that have an answer to show.
 - `points: 1 + 2` is 1 for answering plus 2 for being correct. A single number (`points: 3`) is the points for a correct answer.
 - `time: 90` is seconds (`1:30` and `2m` also work); `time: none` means no timer. Leave points and time out to use your defaults.
 - When you edit the block, the `id:` lines keep each block attached to its question. Delete a block to delete the question; leave the `id:` off to add a new one.
@@ -234,7 +239,7 @@ Lecture-hall Wi-Fi is not reliable, and the worst outcome is a student who belie
 
 `tools/harness/` runs the real pages and server code, with a throwaway database, in a real browser, so you can look at any screen on a phone-sized or projector-sized display and count the clicks real tasks take. You need `npm install` in the project, then `pip install playwright` and `playwright install chromium`.
 
-- `tools/harness/run.sh checks.py` starts the app, runs 23 usability checks in Chromium, and stops it. They cover starting a class in one click, running a question with Space, the projector keeping questions on screen while attendance is open, one-tap answering, the "not submitted yet" warning, and the phone layouts.
+- `tools/harness/run.sh checks.py` starts the app, runs 26 usability checks in Chromium, and stops it. They cover starting a class in one click, running a question with Space, the projector keeping questions on screen while attendance is open, one-tap answering, the "not submitted yet" warning, and the phone layouts.
 - `tools/harness/run.sh tour2.py` takes screenshots of every student, projector, and instructor screen into `/tmp/shots`.
 - `tools/harness/audit.js` measures tap-target sizes, text sizes, sideways scrolling, and text contrast on any screen.
 
@@ -259,6 +264,42 @@ A shorter window makes sharing harder but leaves slower typists less time, so tr
 - **Test with a few TAs or friends on their own phones**, on campus Wi-Fi and on cellular data. Confirm a question appears on their phones within a couple of seconds without refreshing.
 - **Keep the projector tab visible** while attendance is open. Browsers slow down hidden tabs, and a code that stops refreshing stops working within a few seconds (by design).
 
+## Encryption of student data
+
+The database holds student grades, so it is encrypted. A copy of the database file or of a backup (a stolen or discarded disk, a backup that ends up in the wrong place, someone else with access to the data folder) shows nothing without the key.
+
+**What is encrypted (AES-256-GCM):**
+- every student's **name and email address** (the email column holds only a fingerprint, so people can still be found by their address at sign-in)
+- every **answer and every grade**: the answer, whether it was right, the partial credit, and the points
+- **every backup file, in full** (daily backups and the copy made before an upgrade)
+- pending sign-in codes are filed under the same fingerprint
+
+Each sealed value is tied to the record it belongs to, so a grade can't be copied onto a different student, and any change to the stored data is detected rather than silently believed.
+
+**What is not encrypted:** anonymous record ids, timestamps, and counts (so someone with a copy can see *that* an anonymous id answered 30 questions in a class, but not who they are or what they answered); and your own content, such as session titles, question text, and answer keys.
+
+**What it does not protect against:** someone who takes over the running server, because the running app has to be able to read grades to show them to you. It also doesn't replace turning on disk encryption for the server itself, which is a good extra layer.
+
+**The key.** `DB_ENCRYPTION_KEY` is required: the app refuses to start without one, and the container shows as unhealthy in Portainer if it is wrong. Make one with `openssl rand -base64 32` and **keep a copy somewhere that is not this server**. If it is lost, the data (and every backup) can't be recovered by anyone. The key lives in your stack's settings, never in the database or the backup folder.
+
+**Upgrading an existing installation.** The first start after upgrading encrypts everything already stored, in place. It takes a safety copy first (encrypted), then rewrites the database file so the old readable text is gone from the file and its journal, and it encrypts and wipes any readable backups an older version left behind. Make sure the key is in your stack settings *before* you redeploy.
+
+**Restoring from a backup.** Backups end in `.db.enc`. On any machine with Node 22.13 or newer and a copy of this project:
+
+```
+DB_ENCRYPTION_KEY='your key' node tools/db-tool.mjs decrypt-backup backups/class-2026-12-11.db.enc restored.db
+```
+
+Stop the app, put `restored.db` in the data folder as `class.db`, delete the old `class.db-wal` and `class.db-shm` files if they exist, and start the app with the same key. Delete `restored.db` afterwards. `node tools/db-tool.mjs check` tells you whether a key is the right one for a database.
+
+**Changing the key** (for instance if you think it was exposed). Stop the app, then:
+
+```
+DB_ENCRYPTION_KEY='the old key' node tools/db-tool.mjs rotate-key 'the new key'
+```
+
+It re-encrypts every name, email, grade and backup under the new key (after taking an encrypted safety copy), and the old key stops working. Put the new key in your stack settings and start the app.
+
 ## Backups and restoring
 
 The app makes a consistent copy of the database once a day in `backups/` inside the data folder and keeps the newest 14. That protects against mistakes and corruption, but not against losing the server's disk, so also copy the folder somewhere else. For example, nightly with `rclone` to Cloudflare R2 or Backblaze B2, or with `rsync` to another machine:
@@ -267,7 +308,7 @@ The app makes a consistent copy of the database once a day in `backups/` inside 
 rsync -a /opt/docker/class/backups/ backup-host:/backups/pitt-class/
 ```
 
-To restore: stop the stack, copy a file from `backups/` over `class.db` (delete `class.db-wal` and `class.db-shm` if they exist), and start the stack. **Try a restore once before you rely on it.**
+Backups are encrypted (files ending in `.db.enc`), so copying them off the server is safe, but they are only useful together with your `DB_ENCRYPTION_KEY`: **store the key separately from the backups.** To restore, decrypt a backup with `tools/db-tool.mjs` as described under "Encryption of student data" above, put the result in place as `class.db`, and start the stack with the same key. **Try a restore once before you rely on it.**
 
 ## Security and privacy
 
@@ -282,18 +323,19 @@ Sign-in lives in `lib/server/auth.js`, and the rest of the app only sees the ses
 
 ## What has been tested
 
-`npm test` runs eight suites (the 23 browser checks above are separate, since they need Chromium):
+`npm test` runs ten suites (the 26 browser checks above are separate, since they need Chromium):
 
 - **Accounting engine (34 checks).** Formulas (including that they can't run code), random numbers (stable per student, evenly spread, independent of each other), and the grading rules for journal entries, T-accounts, and statements, including partial credit.
 - **Question text (parser).** Reading pasted text, turning questions back into text and reading them again, every starter template, and error messages with line numbers.
-- **The server (77 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
+- **The server (78 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
 - **Bad connections (20 checks, plus tests against the real server).** The retry queue driven with a pretend network and clock: back-off timing, retry on reconnect, answers replaced while a request is out, one request at a time, revisions that keep increasing even if the clock steps backwards, refused answers dropped, a signed-out phone keeping its answers, and answers surviving a reload. Then the same queue against the real server with the network failing at the worst moments: a request that never arrives, a request the server saved but whose reply was lost, a request that times out and then lands *after* the student changed their answer, and going offline until the question closes.
+- **Encryption (10 + 13 checks).** The cryptography on its own (a value opens only with the right key and only for its own record, any change is detected, backups round-trip), and then real server processes against real data folders, scanning the actual bytes of every file for a student's name, email, answer, and email domain; the wrong key and a missing key; upgrading an old unencrypted database without leaving readable copies; and the restore and key-rotation tools.
 - **Class flow (16 checks).** The "what's the next step" logic that drives the Now card and the Space key: the sequence, skipping around, polls with no answer to show, ending a class never being a shortcut, and what the big screen shows.
 - **Build rules (6 checks).** The stack building rather than downloading the app, and things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
 - **Installing (7 checks).** The manifest, every icon file at the size it claims, the iPhone icon having no transparency, the browser-tab icon, and the service-worker rules.
-- **The screens (59 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
+- **The screens (62 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
 
-I also confirmed the checks catch real mistakes by deliberately breaking forty-three behaviors (among them: Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
+I also confirmed the checks catch real mistakes by deliberately breaking fifty-two behaviors (among them: an explanation reaching students before the answer, student data written readable, the wrong database upgrade leaving old text on disk, Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
 
 **Not tested:** how the screens actually look and feel in a real browser (layout, tapping and typing on a phone, the dark theme, the accent colors), the install flow on real phones, the Docker image build, email delivery to `@pitt.edu`, and the Cloudflare Tunnel. The screen tests read the HTML a component produces; they can't tell you a button is too small to tap. Expect a small fix or two on first deploy, try a journal entry and a statement on your own phone before class, and run the classroom test above before you depend on it.
 
@@ -329,6 +371,8 @@ To check that a redeploy really rebuilt the app, look at the image's created tim
 | `lib/server/events.js` | Live-update nudges |
 | `lib/useLive.js` | Keeps a page fresh |
 | `lib/answerQueue.js` | Holds and retries answers when the connection drops |
+| `lib/server/cipher.js`, `lib/server/records.js` | Encrypts and decrypts student names, emails, answers and grades, and backups |
+| `tools/db-tool.mjs` | Restore a backup, check the key, rotate the key |
 | `lib/classFlow.js` | Works out the next step of a live class (and what the big screen shows) |
 | `lib/useNextStepKeys.js` | Space / right arrow does the next step, F goes full screen |
 | `components/NowCard.js` | The "what's happening, and the one next thing to do" card on the control panel |

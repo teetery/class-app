@@ -795,6 +795,40 @@ t('when a question took the big screen, the check-in code can be brought back', 
   assert.doesNotMatch(html, /Show the check-in code/)
 })
 
+console.log('Explanations')
+
+const WHY = 'The wages are owed but not yet paid, so a liability is recorded.'
+const mcView = { id: 'q1', kind: 'mc', prompt: 'Which account is credited?', choices: ['Cash', 'Wages Payable'], points_participation: 1, points_correct: 2, points: 3 }
+
+t('a student sees the explanation with the correct answer, and not before it', () => {
+  const answered = { answer: { index: 0 }, is_correct: false, score: 1 }
+  const shown = h(e(U.ReviewItem, { q: mcView, response: answered, correct: { index: 1 }, explanation: WHY }))
+  assert.match(shown, /Why: <\/strong>The wages are owed but not yet paid/)
+  // the answer has not been shown yet: the explanation (which would give it away) is withheld even if passed in
+  const hidden = h(e(U.ReviewItem, { q: mcView, response: answered, correct: undefined, explanation: WHY }))
+  assert.doesNotMatch(hidden, /Why:|liability/)
+  assert.doesNotMatch(h(e(U.ReviewItem, { q: mcView, response: answered, correct: { index: 1 }, explanation: null })), /Why:/)
+})
+
+t('the projector puts the explanation under the answer, in large type, only once it is shown', () => {
+  const parsed = template('statement')
+  const base = (focus) => h(e(U.QuestionStage, { ...stageProps(parsed, 0, focus), q: { ...mcView, answered: 5, status: 'closed', closes_at: null }, focus }))
+  const results = { total: 5, correct: 4, by_choice: { 0: 1, 1: 4 }, top: [] }
+  const shown = base({ results, key: { index: 1 }, explanation: WHY, background: null, sim: null })
+  assert.match(shown, /class="stage-explain">The wages are owed/)
+  assert.match(shown, /Answer: <strong>Wages Payable/)
+  assert.doesNotMatch(base({ results, key: null, explanation: null, background: null, sim: null }), /stage-explain/)
+})
+
+t('the question form has a field for the explanation, filled in when editing', () => {
+  const settings = { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1 }
+  const blank = h(e(U.QuestionForm, { settings, onSubmit() {} }))
+  assert.match(blank, /Explanation \(optional\)/)
+  assert.match(blank, /Students see this after you show the answer/)
+  const initial = { id: 'q', kind: 'mc', prompt: 'P', choices: ['a', 'b'], correct: { index: 0 }, points_participation: 1, points_correct: 1, timer_seconds: null, explanation: WHY }
+  assert.match(h(e(U.QuestionForm, { settings, initial, onSubmit() {}, onCancel() {}, submitLabel: 'Save' })), />The wages are owed but not yet paid/)
+})
+
 console.log('My record')
 
 const totals = (o = {}) => ({ classes_with_attendance: 12, attended: 11, missed: [], earned: 142, possible: 160, percent: 88.75, held_back: 0, ...o })

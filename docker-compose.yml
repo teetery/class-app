@@ -18,6 +18,9 @@ services:
     restart: unless-stopped
     environment:
       APP_SECRET: ${APP_SECRET:?set APP_SECRET to a random string of 32+ characters}
+      # Encrypts student names, emails, answers and grades in the database, and every backup. Keep a copy
+      # somewhere safe that is NOT this server (a password manager): without it, the data can't be read.
+      DB_ENCRYPTION_KEY: ${DB_ENCRYPTION_KEY:?set DB_ENCRYPTION_KEY (make one with: openssl rand -base64 32)}
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://class.pittaccounting.com}
       INSTRUCTOR_EMAILS: ${INSTRUCTOR_EMAILS:?set INSTRUCTOR_EMAILS}
       EMAIL_DOMAIN: ${EMAIL_DOMAIN:-pitt.edu}
