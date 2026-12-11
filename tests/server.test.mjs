@@ -741,6 +741,36 @@ await test('timing is reported to students and the projector, and bad values are
   assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: { attendance_grace_seconds: 10 } })).status, 200)
 })
 
+await test('the big screen shows the check-in code or a question, whichever the instructor did last', async () => {
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Big screen section' } })).data.section
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Big screen', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 0 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  const shown = async () => (await call('GET', `/instructor/runs/${run.id}/present`, { cookie: prof })).data.run
+  const patch = (body, cookie = prof) => call('PATCH', `/instructor/runs/${run.id}`, { cookie, body })
+
+  assert.deepEqual([(await shown()).attendance_open, (await shown()).show_attendance], [false, false])
+  await patch({ attendance_open: true })
+  assert.deepEqual([(await shown()).attendance_open, (await shown()).show_attendance], [true, true], 'opening attendance puts the code on the big screen')
+
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  assert.deepEqual([(await shown()).attendance_open, (await shown()).show_attendance], [true, false], 'asking a question takes it back, and attendance stays open for latecomers')
+
+  assert.equal((await patch({ show_attendance: true })).status, 200)
+  assert.equal((await shown()).show_attendance, true, 'the code can be brought back without closing and reopening')
+  await patch({ focus_question_id: q.id })
+  assert.equal((await shown()).show_attendance, false, 'pinning a question to the projector does the same as asking one')
+
+  await patch({ attendance_open: false })
+  assert.deepEqual([(await shown()).attendance_open, (await shown()).show_attendance], [false, false])
+  assert.equal((await patch({ show_attendance: true })).status, 409, 'there is no code to show while attendance is closed')
+  await patch({ attendance_open: true })
+  assert.equal((await shown()).show_attendance, true, 'reopening shows it again')
+
+  assert.equal((await patch({ show_attendance: false }, people.amy)).status, 403, 'students cannot change it')
+  await patch({ status: 'ended' })
+})
+
 await test('students cannot read the attendance code, and guessing is rate limited', async () => {
   const s = await state(people.amy, run1.id)
   assert.equal(JSON.stringify(s.data).includes('att_'), false)

@@ -71,4 +71,11 @@ t('the project never asks the server to load a font or script from somewhere the
   assert.doesNotMatch(read(path.join(root, 'app/layout.js')), /https?:\/\/(?!www\.w3\.org)/)
 })
 
+t('the stack builds the app on the server and never tries to download it', () => {
+  const yml = read(path.join(root, 'docker-compose.yml')).replace(/#.*$/gm, '')
+  assert.match(yml, /^\s+build:/m, 'the app is built from the repository')
+  assert.match(yml, /^\s+pull_policy:\s*build\s*$/m, 'and always rebuilt, never pulled')
+  assert.doesNotMatch(yml, /^\s+image:/m, 'an image name makes "Pull and redeploy" look for it on Docker Hub')
+})
+
 console.log(`\nAll ${n} build-rule checks passed`)

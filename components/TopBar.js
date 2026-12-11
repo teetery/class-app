@@ -14,7 +14,7 @@ export default function TopBar({ profile, children }) {
     <header className="topbar">
       <div className="topbar-inner">
         <Link href="/" className="brand">
-          Pitt Accounting
+          Pitt<span className="brand-long"> Accounting</span>
         </Link>
         <nav className="topbar-right" aria-label="Main">
           {children}
@@ -32,7 +32,7 @@ export default function TopBar({ profile, children }) {
                 Settings
               </Link>
               <span className="who">{profile.full_name || profile.email}</span>
-              <button type="button" className="btn btn-secondary btn-small" onClick={handleSignOut}>
+              <button type="button" className="btn btn-secondary btn-small topbar-signout" onClick={handleSignOut}>
                 Sign out
               </button>
             </>

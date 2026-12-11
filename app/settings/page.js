@@ -7,6 +7,7 @@ import Appearance from '@/components/Appearance'
 import InstallCard from '@/components/InstallCard'
 import SectionPicker from '@/components/SectionPicker'
 import { api } from '@/lib/api'
+import { signOut } from '@/lib/auth'
 import { useProfile } from '@/lib/useProfile'
 
 export default function SettingsPage() {
@@ -102,6 +103,22 @@ export default function SettingsPage() {
             <Link className="btn btn-secondary" href="/instructor/settings">Open instructor settings</Link>
           </section>
         )}
+        <section className="card stack">
+          <h2 className="card-title">Sign out</h2>
+          <p className="muted">Signed in as {profile.email}.</p>
+          <div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={async () => {
+                await signOut()
+                window.location.assign('/login')
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </section>
       </main>
     </>
   )

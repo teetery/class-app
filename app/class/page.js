@@ -130,10 +130,11 @@ export default function ClassHome() {
             )}
 
             {!isInstructor && (
-              <p className="muted small">
-                See your <Link href="/record">attendance and points</Link> so far.{' '}
-                Not your section? <Link href="/settings">Change it in Settings</Link>. You can also install this as an app from there.
-              </p>
+              <ul className="help-links">
+                <li><Link href="/record">Your attendance and points</Link></li>
+                <li><Link href="/settings">Not your section? Change it in Settings</Link></li>
+                <li><Link href="/settings">Install this as an app on your phone</Link></li>
+              </ul>
             )}
           </>
         )}

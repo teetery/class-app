@@ -5,9 +5,12 @@ import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
 import Countdown from '@/components/Countdown'
+import NowCard from '@/components/NowCard'
 import { api } from '@/lib/api'
+import { answeredLine, nextStep, stepRequest } from '@/lib/classFlow'
 import { KIND_LABELS, formatKey, pointsLabel } from '@/lib/format'
 import { useLive } from '@/lib/useLive'
+import { useNextStepKeys } from '@/lib/useNextStepKeys'
 import { useProfile } from '@/lib/useProfile'
 import { useServerClock } from '@/lib/useCountdown'
 
@@ -38,6 +41,7 @@ export default function RunControl() {
   // Every button goes through here: run it, show any error, refresh.
   async function act(fn) {
     setError('')
+    document.activeElement?.blur?.() // so the Space key still means "next step" afterwards
     try {
       await fn()
     } catch (err) {
@@ -48,6 +52,13 @@ export default function RunControl() {
   const patchRun = (body) => api(`/instructor/runs/${runId}`, { method: 'PATCH', body })
   const patchQ = (qid, body) => api(`/instructor/runs/${runId}/questions/${qid}`, { method: 'PATCH', body })
   const post = (path, body = {}) => api(`/instructor/runs/${runId}/${path}`, { method: 'POST', body })
+
+  useNextStepKeys({
+    enabled: isInstructor,
+    step: data ? nextStep(data.run, data.questions) : null,
+    runId,
+    onDone: load,
+  })
 
   if (loading || !profile) {
     return (
@@ -127,27 +138,36 @@ export default function RunControl() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        <section className="card stack">
+        {live && !isQuiz && (
+          <NowCard
+            run={run}
+            questions={questions}
+            summary={summary}
+            clock={clock}
+            onStep={(step) => act(() => { const r = stepRequest(step, runId); return api(r.path, { method: r.method, body: r.body }) })}
+            onExtend={(qid) => act(() => patchQ(qid, { extend_seconds: 30 }))}
+            onShowCode={() => act(() => patchRun({ show_attendance: true }))}
+            onEnd={endClass}
+          />
+        )}
+
+        <section className="card-compact">
           <div className="row spread row-wrap">
-            <div>
-              <h2 className="card-title">Attendance</h2>
-              <p className="muted">
-                <span className="progress-count">{summary.attendance}</span> checked in
-                {summary.enrolled > 0 && <> of <span className="progress-count">{summary.enrolled}</span> in this section</>}
-              </p>
-            </div>
+            <p>
+              <strong>Attendance</strong>{' '}
+              <span className="muted">
+                <span className="progress-count">{summary.attendance}</span>
+                {summary.enrolled > 0 && <> of <span className="progress-count">{summary.enrolled}</span></>} checked in
+                {run.attendance_open && <> · code changes every {settings.attendance_rotate_seconds} seconds</>}
+              </span>
+            </p>
             {live && (
-              <button className={run.attendance_open ? 'btn btn-secondary' : 'btn'} onClick={() => act(() => patchRun({ attendance_open: !run.attendance_open }))}>
+              <button className={run.attendance_open ? 'btn btn-secondary btn-small' : 'btn btn-small'} onClick={() => act(() => patchRun({ attendance_open: !run.attendance_open }))}>
                 {run.attendance_open ? 'Close attendance' : 'Open attendance'}
               </button>
             )}
           </div>
-          {run.attendance_open && (
-            <p className="notice">
-              The code appears on the projector view and changes every {settings.attendance_rotate_seconds} seconds. Keep that tab visible: if it stops refreshing, the
-              code stops working within a few seconds.
-            </p>
-          )}
+          {run.attendance_open && <p className="hint">The code is on the projector window. Keep that window open and visible; if it stops refreshing, the code stops working within seconds.</p>}
         </section>
 
         {isQuiz && live && (
@@ -215,9 +235,7 @@ export default function RunControl() {
                   <p className="muted small qrow-meta">
                     {q.scenario_title && <><span className="chip chip-pending">{q.scenario_title}</span>{' '}</>}
                     {KIND_LABELS[q.kind]}. {pointsLabel(q)}.
-                    {q.status !== 'pending' && (
-                      <> <span className="progress-count">{answered}</span>{denominator > 0 && <> / <span className="progress-count">{denominator}</span></>} answered.</>
-                    )}
+                    {q.status !== 'pending' && <> {answeredLine(answered, denominator, denomLabel)}.</>}
                     {onProjector && <> <span className="chip chip-quiz">On projector</span></>}
                   </p>
                   <p className="key-line qrow-meta small">

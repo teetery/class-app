@@ -92,6 +92,8 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
   const editParsed = useMemo(() => parseQuestionText(text, defaults), [text, defaults])
   const pasteParsed = useMemo(() => parseQuestionText(paste, defaults), [paste, defaults])
   const dirty = saved !== null && text !== saved
+  // a brand-new session has nothing to edit yet: it opens on the box for writing or pasting questions
+  const hasQuestions = (saved ?? "").trim() !== ""
 
   async function save() {
     setServerError(null)
@@ -128,6 +130,7 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
 
   return (
     <div className="stack-lg">
+      {hasQuestions && (
       <section className="stack">
         <div>
           <h2 className="section-title">All questions, as text</h2>
@@ -136,30 +139,26 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
             you can reorder, reword, or delete blocks. Leave the id out to add a new question.
           </p>
         </div>
-        <fieldset className="fieldset">
-          <legend>Add an accounting problem</legend>
-          <p className="hint">Inserts an example at the end that you can change. Students get their own numbers for each one.</p>
-          <div className="template-row">
-            {TEMPLATES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className="template"
-                title={t.blurb}
-                onClick={() => {
-                  setText((cur) => (cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' : '') + t.text)
-                  setTimeout(() => {
-                    const ta = editorRef.current
-                    if (ta) ta.scrollTop = ta.scrollHeight
-                  }, 0)
-                }}
-              >
-                <strong>{t.name}</strong>
-                <span>{t.blurb}</span>
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <div className="template-chips">
+          <span className="muted small">Insert an accounting problem:</span>
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="btn btn-secondary btn-small"
+              title={t.blurb}
+              onClick={() => {
+                setText((cur) => (cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' : '') + t.text)
+                setTimeout(() => {
+                  const ta = editorRef.current
+                  if (ta) ta.scrollTop = ta.scrollHeight
+                }, 0)
+              }}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
         <textarea
           ref={editorRef}
           className="textarea editor"
@@ -180,15 +179,30 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
           {dirty && <span className="muted">Unsaved changes</span>}
         </div>
       </section>
+      )}
 
       <section className="stack">
         <div>
-          <h2 className="section-title">Paste a list of questions</h2>
-          <p className="muted">Copy questions from a document and paste them here. They’re added to the end of this session.</p>
+          <h2 className="section-title">{hasQuestions ? 'Paste a list of questions' : 'Write or paste your questions'}</h2>
+          <p className="muted">
+            {hasQuestions
+              ? 'Copy questions from a document and paste them here. They’re added to the end of this session.'
+              : 'Type them, or copy them from a document. Start each one with a number and mark the right choice with *. The grey example shows the format.'}
+          </p>
         </div>
+        {!hasQuestions && (
+          <div className="template-chips">
+            <span className="muted small">Insert an accounting problem:</span>
+            {TEMPLATES.map((t) => (
+              <button key={t.id} type="button" className="btn btn-secondary btn-small" title={t.blurb} onClick={() => setPaste((cur) => (cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' : '') + t.text)}>
+                {t.name}
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           className="textarea editor"
-          style={{ minHeight: 180 }}
+          style={{ minHeight: hasQuestions ? 180 : 280 }}
           aria-label="Questions to import"
           spellCheck={false}
           placeholder={EXAMPLE}

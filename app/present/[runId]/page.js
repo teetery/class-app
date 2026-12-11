@@ -8,8 +8,10 @@ import Countdown from '@/components/Countdown'
 import SimKey from '@/components/sim/SimKey'
 import SimProblem from '@/components/sim/SimProblem'
 import { api } from '@/lib/api'
+import { nextStep, projectorShows, stepRequest } from '@/lib/classFlow'
 import { KIND_LABELS, formatKey, formatNumber, isSim, matchesKey, percent, pointsLabel } from '@/lib/format'
 import { useLive } from '@/lib/useLive'
+import { useNextStepKeys } from '@/lib/useNextStepKeys'
 import { useProfile } from '@/lib/useProfile'
 import { useServerClock } from '@/lib/useCountdown'
 
@@ -73,6 +75,7 @@ export default function PresentPage() {
   }, [isInstructor, attendanceOpen, runId, rotateMs])
 
   const act = async (fn) => {
+    document.activeElement?.blur?.() // so Space keeps meaning "next step"
     try {
       await fn()
     } catch (err) {
@@ -85,6 +88,14 @@ export default function PresentPage() {
     if (document.fullscreenElement) document.exitFullscreen()
     else document.documentElement.requestFullscreen?.()
   }
+  // Space or the right arrow does the next step, like advancing slides; F goes full screen.
+  useNextStepKeys({
+    enabled: isInstructor,
+    step: data ? nextStep(data.run, data.questions) : null,
+    runId,
+    onDone: load,
+    onFullscreen: goFullscreen,
+  })
 
   if (loading || !profile) return <div className="stage"><p className="stage-note">Loading…</p></div>
   if (!isInstructor) {
@@ -114,8 +125,10 @@ export default function PresentPage() {
   const remaining = Math.min(1, Math.max(0, 1 - (now - rotatedAt) / rotateMs))
   const shownCode = code ? `${code.slice(0, 3)} ${code.slice(3)}` : '--- ---'
 
+  const screen = projectorShows(run, questions)
+
   let body
-  if (attendanceOpen) {
+  if (screen === 'attendance') {
     body = (
       <div className="stage-split">
         <div>
@@ -175,7 +188,7 @@ export default function PresentPage() {
           <div className="count-panel">
             <span className="count-number">
               {summary.students_answered}
-              {denominator > 0 && <span className="count-of"> / {denominator}</span>}
+              {denominator >= summary.students_answered && denominator > 0 && <span className="count-of"> / {denominator}</span>}
             </span>
             <span className="count-caption">{denominator > 0 ? `students submitted · ${denominator} ${denomLabel}` : 'students submitted'}</span>
           </div>
@@ -218,12 +231,24 @@ export default function PresentPage() {
       <div className="stage-body">{body}</div>
 
       <footer className="stage-foot">
-        <span>{host}</span>
+        {attendanceOpen && screen === 'question' ? (
+          <span className="foot-code">
+            Check in at {host}: <strong className="mono">{shownCode}</strong>
+          </span>
+        ) : (
+          <span>{host}</span>
+        )}
         <span>{run.section.name}</span>
       </footer>
 
       {showControls && (
         <div className="ctl-bar" role="toolbar" aria-label="Presenter controls">
+          {!isQuiz && nextStep(run, questions) && nextStep(run, questions).kind !== 'end' && (
+            <button className="btn btn-small" onClick={() => {
+              const r = stepRequest(nextStep(run, questions), runId)
+              act(() => api(r.path, { method: r.method, body: r.body }))
+            }}>{nextStep(run, questions).label} (Space)</button>
+          )}
           {!isQuiz && focusQ?.status === 'open' && (
             <>
               <button className="btn btn-small" onClick={() => act(() => api(`/instructor/runs/${runId}/close`, { method: 'POST', body: { question_ids: [focusQ.id] } }))}>Close now</button>
@@ -244,6 +269,9 @@ export default function PresentPage() {
             <button className="btn btn-secondary btn-small" onClick={() => act(() => patchQ(focusQ.id, { reveal: !focusQ.reveal }))}>
               {focusQ.reveal ? 'Hide answer' : 'Show answer'}
             </button>
+          )}
+          {attendanceOpen && screen !== 'attendance' && (
+            <button className="btn btn-secondary btn-small" onClick={() => act(() => api(`/instructor/runs/${runId}`, { method: 'PATCH', body: { show_attendance: true } }))}>Show check-in code</button>
           )}
           <button className="btn btn-secondary btn-small" onClick={() => act(() => api(`/instructor/runs/${runId}`, { method: 'PATCH', body: { attendance_open: !attendanceOpen } }))}>
             {attendanceOpen ? 'Close attendance' : 'Show attendance code'}
@@ -328,7 +356,7 @@ function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel 
             ) : (
               <SimProblem q={simQ} />
             )}
-            <p className="muted small">Every student has different numbers. This is one example.</p>
+            <p className="stage-fine">Every student has different numbers. This is one example.</p>
           </div>
         )}
 
@@ -348,7 +376,7 @@ function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel 
         <div className="count-panel">
           <span className="count-number">
             {answered}
-            {denominator > 0 && <span className="count-of"> / {denominator}</span>}
+            {denominator >= answered && denominator > 0 && <span className="count-of"> / {denominator}</span>}
           </span>
           <span className="count-caption">
             {open ? 'answered so far' : 'answered'}

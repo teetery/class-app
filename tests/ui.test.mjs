@@ -52,6 +52,7 @@ export { RecordSummary, SessionRecord } from '${path.join(root, 'app/record/page
 export { default as PageRecord } from '${path.join(root, 'app/record/page.js')}'
 export { default as ConnectionBanner } from '@/components/ConnectionBanner'
 export { default as SaveStatus } from '@/components/SaveStatus'
+export { default as NowCard } from '@/components/NowCard'
 export * as apiModule from '@/lib/api'
 export { useAnswerQueue } from '@/lib/useAnswerQueue'
 export { QuestionStage } from '${path.join(root, 'app/present/[runId]/page.js')}'
@@ -439,7 +440,7 @@ t('a saved answer is shown back to the student', () => {
   const html = h(e(U.AnswerForm, props))
   assert.ok(html.includes(`value="${key.cells[ids[0]].value}"`), 'the saved amount is back in its box')
   assert.match(html, /Saved at/)
-  assert.match(html, /Update answer/)
+  assert.match(html, /Saved ✓/) // nothing changed since it was saved, so there is nothing to resend
 })
 
 t('review of a closed accounting problem after the answer is shown', () => {
@@ -555,7 +556,7 @@ t('the check-in card tells students how fast the code changes and has no button 
   assert.match(html, /inputMode="numeric"/)
   assert.match(html, /maxLength="6"/)
   assert.doesNotMatch(html, /<button/, 'it submits itself when the sixth digit is typed')
-  assert.match(h(e(U.AttendanceCard, { run: open, checkedInAt: '2026-12-11T15:02:00Z', rotateSeconds: 12, onDone() {} })), /Checked in at/)
+  assert.equal(h(e(U.AttendanceCard, { run: open, checkedInAt: '2026-12-11T15:02:00Z', rotateSeconds: 12, onDone() {} })), '', 'once checked in, the card gets out of the way (the header says so)')
   assert.match(h(e(U.AttendanceCard, { run: { ...open, attendance_open: false }, checkedInAt: null, rotateSeconds: 12, onDone() {} })), /Attendance isn’t open yet/)
 })
 
@@ -584,10 +585,13 @@ t('an answer that could not be sent shows a warning, a retry button, and a butto
   assert.match(html, /Try again now/)
   assert.match(html, /Try sending again/)
   assert.doesNotMatch(html, /Update answer|Submit answer/)
-  // when everything is fine the ordinary button comes back
+  // once it is saved and nothing has changed, the button says so instead of inviting another tap
   const fine = h(e(U.AnswerForm, answerFormProps(parsed, 0, {}, { [view.id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } })))
-  assert.match(fine, /Update answer/)
+  assert.match(fine, /Saved ✓/)
+  assert.match(fine, /disabled/)
   assert.match(fine, /Saved at/)
+  // and before anything has been sent it is plainly a Submit button
+  assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
 })
 
 t('in a quiz, the summary says how many answers have not reached the server', () => {
@@ -713,6 +717,84 @@ await asyncT('a good response comes back, and a body that is not JSON does not c
   assert.equal(noBody.value, null)
 })
 
+console.log('Running a class')
+
+const mkQ = (id, o = {}) => ({ id, prompt: 'Prompt ' + id, kind: 'mc', status: 'pending', show_results: false, reveal: false, has_key: true, closes_at: null, opened_at: null, ...o })
+const nowProps = (o = {}) => ({
+  run: { id: 'r', status: 'live', mode: 'live', focus_question_id: null, attendance_open: false, show_attendance: false },
+  questions: [mkQ('a'), mkQ('b'), mkQ('c')],
+  summary: { attendance: 24, enrolled: 30, counts: {} },
+  clock: { now: () => Date.now(), sync() {} },
+  onStep() {}, onExtend() {}, onShowCode() {}, onEnd() {},
+  ...o,
+})
+
+t('before anything is asked, the Now card offers to ask question 1', () => {
+  const html = h(e(U.NowCard, nowProps()))
+  assert.match(html, /Ready/)
+  assert.match(html, /Nothing asked yet/)
+  assert.match(html, />Ask question 1</)
+  assert.match(html, /On the projector: a waiting screen/)
+  assert.match(html, /Space/)
+})
+
+t('with a question open it shows the count, the timer, and one button to close it', () => {
+  const props = nowProps({
+    run: { ...nowProps().run, focus_question_id: 'a' },
+    questions: [mkQ('a', { status: 'open', closes_at: Date.now() + 45000, opened_at: new Date().toISOString() }), mkQ('b'), mkQ('c')],
+    summary: { attendance: 24, enrolled: 30, counts: { a: 9 } },
+  })
+  const html = h(e(U.NowCard, props))
+  assert.match(html, /Question 1 of 3 · open/)
+  assert.match(html, /Prompt a/)
+  assert.match(html, /9 of 24 checked in have answered/)
+  assert.match(html, />Close question</)
+  assert.match(html, />Add 30 seconds</)
+  assert.match(html, /with answers counted but not shown/)
+})
+
+t('it says "6 answered · 4 checked in", never "6 / 4"', () => {
+  const props = nowProps({
+    run: { ...nowProps().run, focus_question_id: 'a' },
+    questions: [mkQ('a', { status: 'closed' }), mkQ('b')],
+    summary: { attendance: 4, enrolled: 30, counts: { a: 6 } },
+  })
+  const html = h(e(U.NowCard, props))
+  assert.match(html, /6 answered · 4 checked in/)
+  assert.doesNotMatch(html, /6 \/ 4|6 of 4/)
+})
+
+t('the button follows the sequence: results, then the answer, then the next question', () => {
+  const at = (q) => h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b'), mkQ('c')] })))
+  assert.match(at(mkQ('a', { status: 'closed' })), />Show results chart</)
+  assert.match(at(mkQ('a', { status: 'closed', show_results: true })), />Show answer</)
+  assert.match(at(mkQ('a', { status: 'closed', show_results: true, reveal: true })), />Ask question 2</)
+  assert.match(at(mkQ('a', { status: 'closed', show_results: true, reveal: true })), /with the answer shown/)
+})
+
+t('after the last question the card says so and offers to end the class (without a keyboard shortcut)', () => {
+  const props = nowProps({
+    run: { ...nowProps().run, focus_question_id: 'a' },
+    questions: [mkQ('a', { status: 'closed', show_results: true, reveal: true })],
+  })
+  const html = h(e(U.NowCard, props))
+  assert.match(html, /That was the last question/)
+  assert.match(html, />End class</)
+  assert.doesNotMatch(html, /Shortcut/)
+})
+
+t('when a question took the big screen, the check-in code can be brought back', () => {
+  const props = nowProps({
+    run: { ...nowProps().run, attendance_open: true, show_attendance: false, focus_question_id: 'a' },
+    questions: [mkQ('a', { status: 'open' })],
+  })
+  assert.match(h(e(U.NowCard, props)), /Show the check-in code/)
+  const showing = nowProps({ run: { ...nowProps().run, attendance_open: true, show_attendance: true } })
+  const html = h(e(U.NowCard, showing))
+  assert.match(html, /On the projector: the check-in code/)
+  assert.doesNotMatch(html, /Show the check-in code/)
+})
+
 console.log('My record')
 
 const totals = (o = {}) => ({ classes_with_attendance: 12, attended: 11, missed: [], earned: 142, possible: 160, percent: 88.75, held_back: 0, ...o })
@@ -770,6 +852,22 @@ t('a class with nothing released yet offers no review button and no score', () =
 t('the navigation gives students "My record" and not instructors', () => {
   assert.match(h(e(U.TopBar, { profile: { role: 'student', email: 's@pitt.edu', full_name: 'Sam' } })), /href="\/record"[^>]*>My record/)
   assert.doesNotMatch(h(e(U.TopBar, { profile: { role: 'instructor', email: 'p@pitt.edu', full_name: 'Prof' } })), /My record/)
+})
+
+t('a multiple-choice question has no Submit button to forget: a tap sends the answer', () => {
+  const mcq = { id: 'q1', kind: 'mc', prompt: 'Which?', choices: ['a', 'b', 'c', 'd'], points_participation: 1, points_correct: 2, points: 3, closes_at: null, status: 'open' }
+  const base = { questions: [mcq], responses: {}, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false, queue: fakeQueue({}) }
+  const html = h(e(U.AnswerForm, base))
+  assert.doesNotMatch(html, /Submit answer|Update answer|sticky-bar/)
+  assert.match(html, /Tap an answer to send it\. You can change it until time runs out/)
+  assert.equal(count(html, /role="radio"/g), 4)
+  // once it has been sent, the hint gives way to the confirmation
+  const sent = h(e(U.AnswerForm, { ...base, queue: fakeQueue({ q1: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } }) }))
+  assert.match(sent, /Saved at/)
+  assert.doesNotMatch(sent, /Tap an answer to send it/)
+  // a number question still needs Submit
+  const parsed = template('statement')
+  assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
 })
 
 t('the answer review used in class still reads the same after being shared', () => {

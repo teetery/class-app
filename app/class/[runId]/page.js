@@ -101,13 +101,14 @@ export default function StudentRunPage() {
       <main className={`wrap ${wide ? '' : 'wrap-narrow'} stack-lg`} style={wide ? { maxWidth: 760 } : undefined}>
         <ConnectionBanner online={online} trouble={trouble || answers.snapshot.trouble} pending={answers.snapshot.pending} />
 
-        <div className="stack" style={{ gap: 8 }}>
-          <div className="row row-wrap" style={{ gap: 8 }}>
+        <div className="run-head">
+          <div className="row row-wrap" style={{ gap: 6 }}>
             {run.status === 'live' ? <span className="chip chip-live">Live</span> : <span className="chip chip-ended">Ended</span>}
             {isQuiz && <span className="chip chip-quiz">Quiz</span>}
-            <span className="muted small">{run.section.name}</span>
+            {checkedInAt && <span className="chip chip-live" role="status">Checked in · {timeLabel(checkedInAt)}</span>}
           </div>
-          <h1 className="page-title">{run.title}</h1>
+          <p className="run-section">{run.section.name}</p>
+          <h1 className="run-title">{run.title}</h1>
         </div>
 
         <AttendanceCard run={run} checkedInAt={checkedInAt} rotateSeconds={data.attendance_window?.rotate_seconds ?? 20} onDone={load} />
@@ -166,9 +167,7 @@ function AttendanceCard({ run, checkedInAt, rotateSeconds, onDone }) {
   const [notice, setNotice] = useState('')
   const input = useRef(null)
 
-  if (checkedInAt) {
-    return <div className="status-good" role="status">Checked in at {timeLabel(checkedInAt)}</div>
-  }
+  if (checkedInAt) return null // the header shows it
   if (!run.attendance_open) {
     return run.status === 'live' ? <p className="status-line">Attendance isn’t open yet.</p> : null
   }
@@ -271,6 +270,8 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
   const [drafts, setDrafts] = useState(() => Object.fromEntries(questions.map((q) => [q.id, initialDraft(q, responses[q.id])])))
   const [errors, setErrors] = useState({})
   const [top, setTop] = useState('')
+  // answers typed or changed since they were last sent (a multiple-choice tap is sent at once, so never dirty)
+  const [dirty, setDirty] = useState({})
 
   // What has happened to each answer: from the queue, or, if nothing has been sent from this page, what is already saved.
   const snap = queue.snapshot
@@ -283,7 +284,19 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
   const lockedOut = (q) => q.closes_at != null && clock.now() >= q.closes_at
   const allLocked = questions.every(lockedOut)
 
-  const setDraft = (id, patch) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }))
+  const setDraft = (id, patch) => {
+    setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }))
+    setDirty((d) => ({ ...d, [id]: true }))
+  }
+  // Multiple choice is sent the moment it's tapped: there is no Submit to forget.
+  const pick = (q, idx) => {
+    setDrafts((d) => ({ ...d, [q.id]: { ...d[q.id], choice: idx } }))
+    setDirty((d) => ({ ...d, [q.id]: false }))
+    setErrors((e) => ({ ...e, [q.id]: undefined }))
+    queue.submit({ [q.id]: { index: idx } })
+  }
+  const needsSubmit = questions.some((q) => q.kind !== 'mc')
+  const unsent = questions.filter((q) => dirty[q.id] && !lockedOut(q) && q.kind !== 'mc').length
   const hasAnswer = (q) => {
     const d = drafts[q.id]
     if (isSim(q)) return hasInput(q.kind, d)
@@ -318,6 +331,7 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
     }
     // Handed to the queue: it sends now, and keeps trying if the connection is bad.
     queue.submit(answers)
+    setDirty((d) => ({ ...d, ...Object.fromEntries(Object.keys(answers).map((id) => [id, false])) }))
   }
 
   const first = questions[0]
@@ -342,7 +356,9 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
             {showScenario && <Scenario title={q.scenario_title} text={q.background} />}
             <section className="qcard" aria-label={quiz ? `Question ${i + 1}` : 'Question'}>
               {!quiz && q.closes_at && (
-                <Countdown closesAt={q.closes_at} clock={clock} startedAt={q.opened_at ? Date.parse(q.opened_at) : undefined} />
+                <div className="qcard-timer">
+                  <Countdown closesAt={q.closes_at} clock={clock} startedAt={q.opened_at ? Date.parse(q.opened_at) : undefined} />
+                </div>
               )}
               <div className="q-meta">
                 {quiz && <span>Question {i + 1} of {questions.length}</span>}
@@ -365,7 +381,7 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
                       key={idx}
                       disabled={locked}
                       className={`choice ${d.choice === idx ? 'choice-selected' : ''}`}
-                      onClick={() => setDraft(q.id, { choice: idx })}
+                      onClick={() => pick(q, idx)}
                     >
                       <span className="choice-letter">{String.fromCharCode(65 + idx)}</span>
                       <span className="choice-text">{c}</span>
@@ -410,10 +426,23 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
               )}
 
               {errors[q.id] && <p className="error" role="alert">{errors[q.id]}</p>}
-              <SaveStatus status={status} quiz={quiz} onRetry={queue.retryNow} />
+              {dirty[q.id] && !locked && q.kind !== 'mc' && (
+                <p className="unsent-note" role="status">
+                  <strong>Not submitted yet.</strong> Tap Submit to send {status?.state === 'saved' ? 'your change' : 'it'}.
+                </p>
+              )}
+              {!(dirty[q.id] && status?.state === 'saved') && <SaveStatus status={status} quiz={quiz} onRetry={queue.retryNow} />}
+              {q.kind === 'mc' && !locked && !status && <p className="hint">Tap an answer to send it. You can change it until time runs out.</p>}
               {locked && (
                 <p className="warning">
-                  Time’s up.{status?.state === 'saved' ? ' Your saved answer counts.' : status?.state === 'waiting' ? ' This answer hasn’t reached the server.' : ''}
+                  Time’s up.
+                  {dirty[q.id] && q.kind !== 'mc'
+                    ? ' What you were typing was not submitted.'
+                    : status?.state === 'saved'
+                      ? ' Your saved answer counts.'
+                      : status?.state === 'waiting'
+                        ? ' This answer hasn’t reached the server.'
+                        : ''}
                 </p>
               )}
             </section>
@@ -421,19 +450,29 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
         )
       })}
 
-      <div className="sticky-bar">
-        {top && <p className="error" role="alert">{top}</p>}
-        {quiz && (
-          <p className="progress-count muted" role="status">
-            {answeredCount} of {questions.length} answered
-            {waiting > 0 ? ` · ${waiting} not saved yet` : everSaved ? ' · last save kept' : ''}
-          </p>
-        )}
-        <button className="btn btn-big btn-block" disabled={allLocked}>
-          {waiting > 0 ? 'Try sending again' : quiz ? (everSaved ? 'Save my answers again' : 'Submit my answers') : everSaved ? 'Update answer' : 'Submit answer'}
-        </button>
-        {quiz && everSaved && waiting === 0 && <p className="muted small">You can keep editing and saving until the timer ends.</p>}
-      </div>
+      {(needsSubmit || quiz) && (
+        <div className="sticky-bar">
+          {top && <p className="error" role="alert">{top}</p>}
+          {quiz && (
+            <p className="progress-count muted" role="status">
+              {answeredCount} of {questions.length} answered
+              {waiting > 0 ? ` · ${waiting} not saved yet` : everSaved ? ' · saved' : ''}
+            </p>
+          )}
+          {needsSubmit && (
+            <button className="btn btn-big btn-block" disabled={allLocked || (waiting === 0 && unsent === 0 && everSaved)}>
+              {waiting > 0
+                ? 'Try sending again'
+                : unsent === 0 && everSaved
+                  ? 'Saved ✓'
+                  : quiz
+                    ? everSaved ? 'Save my answers again' : 'Submit my answers'
+                    : everSaved ? 'Update answer' : 'Submit answer'}
+            </button>
+          )}
+          {quiz && everSaved && waiting === 0 && <p className="muted small">You can keep editing and saving until the timer ends.</p>}
+        </div>
+      )}
     </form>
   )
 }

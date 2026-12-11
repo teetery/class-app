@@ -114,14 +114,16 @@ If the stack fails to start with a "port is already allocated" error, choose a d
 
 ## Running a class
 
-1. **New session**: give it a name and choose **Live questions** or **Quiz**.
-2. Add questions with the form, or open **Edit as text** and paste a whole list (see below).
-3. On the session page, choose a section and press **Start class**. Students in that section see it immediately.
-4. Click **Open projector view**, drag that window to the projector, and press **Full screen**. Keep the control panel on your laptop. The projector also has a control bar that appears when you move the mouse near the bottom.
-5. **Live questions:** press **Ask now** on a question. Students see it with a countdown. When time runs out (or you press **Close now**) it closes. Then use **Show results chart** and **Show answer** when you're ready to discuss; until you do, the projector shows only the count.
-6. **Quiz:** press **Start the quiz** (the time defaults to each question's time added up; change it if you like). Everyone sees all questions and one timer. When it ends, use **Show on projector** to review one question at a time, and **Show every answer to students** when you're ready.
-7. **Attendance:** press **Open attendance**. The projector shows a rotating code and a QR code. Students type the code and it submits itself on the sixth digit, so there is no button to hunt for.
-8. When you're done, **End class**. To teach the same session again, start another class from the session page. Your scores stay.
+**Getting started.** On the **Sessions** page, choose the section you're teaching once (it's remembered), then press **Start class** next to a session. That's one click. Any class that's running now appears in a green banner at the top of the page, with buttons for its control panel and projector view.
+
+1. **New session** (the **+ New session** button): give it a name and choose **Live questions** or **Quiz**. An empty session opens straight onto a box for writing or pasting questions (see below).
+2. Press **Open projector view** on the control panel, drag that window to the projector, and press **F** (or **Full screen**). Keep the control panel on your laptop.
+3. **Live questions:** the **Now** card at the top of the control panel always shows what's happening (which question, the countdown, how many have answered, and what the projector is showing) and has **one big button for the next step**: *Ask question 1 → Close question → Show results chart → Show answer → Ask question 2* and so on. **Press Space** (or the right arrow) on the control panel or the projector window to do the same thing, like advancing slides. Ending the class is never done by a key. The list of every question stays below it for jumping around, asking one again, or pinning one to the projector.
+4. **Quiz:** press **Start the quiz** (the time defaults to each question's time added up; change it if you like). Everyone sees all questions and one timer. When it ends, use **Show on projector** to review one question at a time, and **Show every answer to students** when you're ready.
+5. **Attendance:** press **Open attendance**. The projector shows a rotating code and a QR code. **When you ask a question, the question takes the big screen and the check-in code moves to the footer**, so it never hides your questions and latecomers can still check in. **Show the check-in code** brings the big code back. Students type the code and it submits itself on the sixth digit.
+6. When you're done, **End class**. To teach the same session again, start another class. Your scores stay.
+
+**What students see on their phones.** Multiple-choice questions are answered with **one tap**: it's sent immediately, and they can tap another choice until time runs out, so there's no Submit button to forget. Number, text, and accounting questions have a **Submit** button, and the screen says **"Not submitted yet"** in amber while they've typed something they haven't sent. The timer stays pinned to the top while they scroll a long problem.
 
 ## Pasting and editing questions as text
 
@@ -228,6 +230,16 @@ Lecture-hall Wi-Fi is not reliable, and the worst outcome is a student who belie
 
 **What to tell students:** keep the page open when you see "Not saved yet." Don't close it or switch to another app for long.
 
+## Looking at the app in a real browser (optional)
+
+`tools/harness/` runs the real pages and server code, with a throwaway database, in a real browser, so you can look at any screen on a phone-sized or projector-sized display and count the clicks real tasks take. You need `npm install` in the project, then `pip install playwright` and `playwright install chromium`.
+
+- `tools/harness/run.sh checks.py` starts the app, runs 23 usability checks in Chromium, and stops it. They cover starting a class in one click, running a question with Space, the projector keeping questions on screen while attendance is open, one-tap answering, the "not submitted yet" warning, and the phone layouts.
+- `tools/harness/run.sh tour2.py` takes screenshots of every student, projector, and instructor screen into `/tmp/shots`.
+- `tools/harness/audit.js` measures tap-target sizes, text sizes, sideways scrolling, and text contrast on any screen.
+
+Fonts differ slightly from the real thing (the IBM Plex fonts load from the internet in the real app), and the QR code is a stand-in of the same size.
+
 ## How long a check-in code works
 
 A code is shown for a while, then replaced by a new one; the old one still works for a short grace period so someone halfway through typing isn't cut off. Add the two together and you have the longest a code could be passed to a friend who isn't there. In **Instructor settings** you choose:
@@ -270,17 +282,18 @@ Sign-in lives in `lib/server/auth.js`, and the rest of the app only sees the ses
 
 ## What has been tested
 
-`npm test` runs seven suites:
+`npm test` runs eight suites (the 23 browser checks above are separate, since they need Chromium):
 
 - **Accounting engine (34 checks).** Formulas (including that they can't run code), random numbers (stable per student, evenly spread, independent of each other), and the grading rules for journal entries, T-accounts, and statements, including partial credit.
 - **Question text (parser).** Reading pasted text, turning questions back into text and reading them again, every starter template, and error messages with line numbers.
-- **The server (76 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
+- **The server (77 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
 - **Bad connections (20 checks, plus tests against the real server).** The retry queue driven with a pretend network and clock: back-off timing, retry on reconnect, answers replaced while a request is out, one request at a time, revisions that keep increasing even if the clock steps backwards, refused answers dropped, a signed-out phone keeping its answers, and answers surviving a reload. Then the same queue against the real server with the network failing at the worst moments: a request that never arrives, a request the server saved but whose reply was lost, a request that times out and then lands *after* the student changed their answer, and going offline until the question closes.
-- **Build rules (5 checks).** Things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
+- **Class flow (16 checks).** The "what's the next step" logic that drives the Now card and the Space key: the sequence, skipping around, polls with no answer to show, ending a class never being a shortcut, and what the big screen shows.
+- **Build rules (6 checks).** The stack building rather than downloading the app, and things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
 - **Installing (7 checks).** The manifest, every icon file at the size it claims, the iPhone icon having no transparency, the browser-tab icon, and the service-worker rules.
-- **The screens (52 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
+- **The screens (59 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
 
-I also confirmed the checks catch real mistakes by deliberately breaking thirty-eight behaviors (among them: totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
+I also confirmed the checks catch real mistakes by deliberately breaking forty-three behaviors (among them: Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
 
 **Not tested:** how the screens actually look and feel in a real browser (layout, tapping and typing on a phone, the dark theme, the accent colors), the install flow on real phones, the Docker image build, email delivery to `@pitt.edu`, and the Cloudflare Tunnel. The screen tests read the HTML a component produces; they can't tell you a button is too small to tap. Expect a small fix or two on first deploy, try a journal entry and a statement on your own phone before class, and run the classroom test above before you depend on it.
 
@@ -299,7 +312,11 @@ The app converts your data the first time it starts and saves a copy of your dat
 
 ## Updating
 
-Push to Git, then in Portainer open the stack and choose **Pull and redeploy** with the rebuild option. Data lives in `/opt/docker/class`, so it survives updates. Database changes are applied automatically at startup.
+Push the change to Git, then in Portainer open the stack and choose **Pull and redeploy**. The app is built on your server from the repository (it is never downloaded from anywhere), and every redeploy rebuilds it, so a pushed change always reaches the running app. Rebuilds are quick when little has changed. Your data lives in `/opt/docker/class`, so it survives updates. Database changes are applied automatically at startup.
+
+If a redeploy ever fails with "pull access denied for pitt-class-web", your `docker-compose.yml` is an older copy that names an image. Delete the line `image: pitt-class-web:local` and add `pull_policy: build` under `build:`, or copy the current file from this project.
+
+To check that a redeploy really rebuilt the app, look at the image's created time under Portainer's **Images** page.
 
 ## Files
 
@@ -312,6 +329,10 @@ Push to Git, then in Portainer open the stack and choose **Pull and redeploy** w
 | `lib/server/events.js` | Live-update nudges |
 | `lib/useLive.js` | Keeps a page fresh |
 | `lib/answerQueue.js` | Holds and retries answers when the connection drops |
+| `lib/classFlow.js` | Works out the next step of a live class (and what the big screen shows) |
+| `lib/useNextStepKeys.js` | Space / right arrow does the next step, F goes full screen |
+| `components/NowCard.js` | The "what's happening, and the one next thing to do" card on the control panel |
+| `tools/harness` | Runs the real app in a real browser for looking at screens and counting clicks |
 | `app/record` | The student's own attendance and points |
 | `components/ReviewItem.js` | How a student reviews a question afterwards (in class and in My record) |
 | `lib/sim.js` | The accounting engine: formulas, per-student random numbers, answer keys, and grading |

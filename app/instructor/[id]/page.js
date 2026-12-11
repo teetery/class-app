@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
@@ -40,7 +40,7 @@ export default function SessionEditor() {
 
   const [data, setData] = useState(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState('questions')
+  const [tab, setTab] = useState(null) // until chosen: the paste box for an empty session, otherwise the list
   const [editingId, setEditingId] = useState(null)
   const [focusId, setFocusId] = useState(null)
   const [sectionId, setSectionId] = useState('')
@@ -60,12 +60,19 @@ export default function SessionEditor() {
 
   useLive(load, { enabled: isInstructor, pollMs: 10000 })
 
+  useEffect(() => {
+    if (!data) return
+    const saved = window.localStorage.getItem('pc_section')
+    setSectionId((cur) => cur || (data.sections.some((x) => x.id === saved) ? saved : data.sections.length === 1 ? data.sections[0].id : ''))
+  }, [data])
+
   async function startClass() {
     setError('')
     setClash(null)
     if (!sectionId) return setError('Choose a section first.')
     setBusy(true)
     try {
+      window.localStorage.setItem('pc_section', sectionId)
       const { run } = await api(`/instructor/sessions/${id}/runs`, { method: 'POST', body: { section_id: sectionId } })
       router.push(`/instructor/runs/${run.id}`)
     } catch (err) {
@@ -149,6 +156,7 @@ export default function SessionEditor() {
   const { session, questions, runs, sections, settings, scenarios } = data
   const liveRun = runs.find((r) => r.status === 'live')
   const isQuiz = session.mode === 'quiz'
+  const activeTab = tab ?? (questions.length === 0 ? 'text' : 'questions')
 
   return (
     <>
@@ -183,72 +191,45 @@ export default function SessionEditor() {
           </p>
         )}
 
-        <section className="card stack">
-          <div>
-            <h2 className="card-title">Start class</h2>
-            <p className="muted">
-              Pick the section you’re teaching. Their students see this {isQuiz ? 'quiz' : 'session'} on their phones right away, with no code to type. You can run the same
-              session again for another section later, and every score is kept.
-            </p>
-          </div>
+        <section className="card-compact start-bar">
           {sections.length === 0 ? (
             <p className="notice">
               You haven’t added any sections yet. <Link href="/instructor/settings">Add your sections first</Link>.
             </p>
+          ) : liveRun ? (
+            <div className="row spread row-wrap">
+              <p><span className="chip chip-live">Live</span> <strong>{liveRun.section_name}</strong> is running this {isQuiz ? 'quiz' : 'session'} now.</p>
+              <Link className="btn btn-small" href={`/instructor/runs/${liveRun.id}`}>Control panel</Link>
+            </div>
           ) : (
             <div className="row row-wrap">
-              <select className="select grow" aria-label="Section" value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+              <strong>Teach this {isQuiz ? 'quiz' : 'session'}:</strong>
+              <select className="select grow" style={{ maxWidth: 380 }} aria-label="Section" value={sectionId} onChange={(e) => { setSectionId(e.target.value); window.localStorage.setItem('pc_section', e.target.value) }}>
                 <option value="">Choose a section…</option>
                 {sections.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
-              <button className="btn" disabled={busy || questions.length === 0} onClick={startClass}>
+              <button className="btn btn-small" disabled={busy || questions.length === 0} onClick={startClass}>
                 {busy ? 'Starting…' : 'Start class'}
               </button>
+              {questions.length === 0 && <span className="muted small">Add some questions first.</span>}
             </div>
-          )}
-          {questions.length === 0 && sections.length > 0 && <p className="muted">Add some questions first.</p>}
-          {liveRun && (
-            <p className="notice">
-              {liveRun.section_name} is live right now. <Link href={`/instructor/runs/${liveRun.id}`}>Open its control panel</Link>.
-            </p>
           )}
         </section>
 
-        {runs.length > 0 && (
-          <section className="stack">
-            <h2 className="section-title">Past and current classes</h2>
-            <ul className="session-list">
-              {runs.map((r) => (
-                <li key={r.id} className="session-item">
-                  <div className="grow">
-                    <span className="session-name">{r.section_name}</span>{' '}
-                    <span className={`chip ${r.status === 'live' ? 'chip-live' : 'chip-ended'}`}>{r.status === 'live' ? 'Live' : 'Ended'}</span>
-                    <div className="muted small">{dateLabel(r.started_at)}. {r.attendance} checked in</div>
-                  </div>
-                  <div className="row row-wrap">
-                    <Link className="btn btn-secondary btn-small" href={`/instructor/runs/${r.id}`}>{r.status === 'live' ? 'Control panel' : 'View'}</Link>
-                    <button className="btn btn-quiet btn-small btn-danger-text" onClick={() => removeRun(r)} disabled={r.status === 'live'}>Delete</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         <div>
           <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'questions'} className={`tab ${tab === 'questions' ? 'tab-active' : ''}`} onClick={() => setTab('questions')}>
+            <button role="tab" aria-selected={activeTab === 'questions'} className={`tab ${activeTab === 'questions' ? 'tab-active' : ''}`} onClick={() => setTab('questions')}>
               Questions ({questions.length})
             </button>
-            <button role="tab" aria-selected={tab === 'text'} className={`tab ${tab === 'text' ? 'tab-active' : ''}`} onClick={() => { setFocusId(null); setTab('text') }}>
+            <button role="tab" aria-selected={activeTab === 'text'} className={`tab ${activeTab === 'text' ? 'tab-active' : ''}`} onClick={() => { setFocusId(null); setTab('text') }}>
               Edit as text
             </button>
           </div>
         </div>
 
-        {tab === 'text' ? (
+        {activeTab === 'text' ? (
           <QuestionTextEditor sessionId={id} settings={settings} onChanged={load} focusId={focusId} />
         ) : (
           <div className="grid-2">
@@ -321,6 +302,29 @@ export default function SessionEditor() {
               />
             </aside>
           </div>
+        )}
+
+        {runs.length > 0 && (
+          <details className="help">
+            <summary>Past and current classes ({runs.length})</summary>
+            <div className="stack" style={{ marginTop: 12 }}>
+            <ul className="session-list">
+              {runs.map((r) => (
+                <li key={r.id} className="session-item">
+                  <div className="grow">
+                    <span className="session-name">{r.section_name}</span>{' '}
+                    <span className={`chip ${r.status === 'live' ? 'chip-live' : 'chip-ended'}`}>{r.status === 'live' ? 'Live' : 'Ended'}</span>
+                    <div className="muted small">{dateLabel(r.started_at)}. {r.attendance} checked in</div>
+                  </div>
+                  <div className="row row-wrap">
+                    <Link className="btn btn-secondary btn-small" href={`/instructor/runs/${r.id}`}>{r.status === 'live' ? 'Control panel' : 'View'}</Link>
+                    <button className="btn btn-quiet btn-small btn-danger-text" onClick={() => removeRun(r)} disabled={r.status === 'live'}>Delete</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            </div>
+          </details>
         )}
       </main>
     </>
