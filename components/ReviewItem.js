@@ -2,6 +2,7 @@
 
 import Confetti from '@/components/Confetti'
 import Prompt from '@/components/Prompt'
+import { promptBlocks } from '@/lib/promptBlocks'
 import SimKey from '@/components/sim/SimKey'
 import SimReview from '@/components/sim/SimReview'
 import { formatAnswer, formatKey, formatNumber, isSim } from '@/lib/format'
@@ -14,17 +15,20 @@ export default function ReviewItem({ q, response, correct, review, explanation, 
   // Showing a score before the answer is revealed would give the answer away.
   const showScore = response && (revealed || !graded)
   const credit = response?.credit
+  // a table in the question needs the whole width, with the answers underneath it (not squeezed into columns beside it)
+  const hasTable = promptBlocks(q.prompt).some((b) => b.type === 'table')
 
   let verdict = null
   if (!response) verdict = { text: 'No answer', tone: 'none' }
   else if (revealed && graded) {
     if (response.is_correct) verdict = { text: 'Correct', tone: 'good' }
-    else if (isSim(q) && credit > 0) verdict = { text: `Partly correct (${Math.round(credit * 100)}%)`, tone: 'neutral' }
+    // some of it was right (parts of an accounting problem, some of the ticked boxes, some of the matches): say so
+    else if (typeof credit === 'number' && credit > 0 && credit < 1 - 1e-9) verdict = { text: `Partial credit (${Math.round(credit * 100)}%)`, tone: 'partial' }
     else verdict = { text: 'Not correct', tone: 'bad' }
   } else if (!graded) verdict = { text: 'Participation', tone: 'neutral' }
 
   return (
-    <li className={`review-item ${fresh ? 'is-fresh' : ''} ${latest ? 'is-latest' : ''}`}>
+    <li className={`review-item ${hasTable ? 'has-table' : ''} ${fresh ? 'is-fresh' : ''} ${latest ? 'is-latest' : ''}`}>
       {latest && <span className="chip chip-new">Just shown</span>}
       <Prompt text={q.prompt} image={q.image} className="review-prompt" />
       {isSim(q) ? (

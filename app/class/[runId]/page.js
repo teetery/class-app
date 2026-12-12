@@ -144,6 +144,9 @@ export default function StudentRunPage() {
   // A question with a right answer has closed but its answer hasn't been shown yet: this is the drumroll.
   const waitingForAnswer = !isQuiz && open.length === 0 ? [...closed].reverse().find((q) => q.points_correct > 0 && !keys[q.id]) ?? null : null
   showReactions.current = open.length === 0
+  // While nothing is open, the newest answer that has been shown gets a section of its own above the rest.
+  const recentQ = !isQuiz && open.length === 0 && latestRevealId ? closed.find((q) => q.id === latestRevealId) ?? null : null
+  const olderList = reviewList.filter((q) => q !== recentQ)
   // Right after checking in: "How are things going so far?" Nothing else until it's answered.
   if (data.vibe_required) {
     return (
@@ -235,12 +238,21 @@ export default function StudentRunPage() {
 
         {run.status === 'live' && data.wall_enabled && <StudentWall posts={data.wall} onPost={wallPost} onVote={wallVote} onWithdraw={wallWithdraw} />}
 
-        {reviewList.length > 0 && (
+        {recentQ && (
+          <section className="stack" aria-label="Most recent">
+            <h2 className="section-title">Most recent</h2>
+            <ul className="review-list">
+              <ReviewItem q={recentQ} response={responses[recentQ.id]} correct={keys[recentQ.id]} review={reviews?.[recentQ.id]} explanation={explanations?.[recentQ.id]} fresh={justShown.has(recentQ.id)} latest />
+            </ul>
+          </section>
+        )}
+
+        {olderList.length > 0 && (
           <section className="stack">
             <h2 className="section-title">{isQuiz ? 'Your quiz' : 'Earlier questions'}</h2>
             <ul className="review-list">
-              {reviewList.map((q) => (
-                <ReviewItem key={q.id} q={q} response={responses[q.id]} correct={keys[q.id]} review={reviews?.[q.id]} explanation={explanations?.[q.id]} fresh={justShown.has(q.id)} latest={open.length === 0 && q.id === latestRevealId} />
+              {olderList.map((q) => (
+                <ReviewItem key={q.id} q={q} response={responses[q.id]} correct={keys[q.id]} review={reviews?.[q.id]} explanation={explanations?.[q.id]} fresh={justShown.has(q.id)} />
               ))}
             </ul>
           </section>
@@ -423,6 +435,32 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
     return () => timers.forEach((t) => t && clearTimeout(t))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts, dirty])
+
+  // When time runs out, send whatever has been entered but not submitted, so there is at least partial credit. The server
+  // still takes answers for a moment after the clock reaches zero, so this goes once just before and once at zero.
+  const flush = (qid) => {
+    const q = questions.find((x) => x.id === qid)
+    if (!q || sendsOnTap(q) || autoSaves(q) || !dirty[qid] || isLockedIn(q) || !hasAnswer(q)) return
+    const r = answerOf(q)
+    if (r.error) return // half-typed and not a real answer: nothing to send
+    queue.submit({ [qid]: r.answer })
+    setDirty((d) => ({ ...d, [qid]: false }))
+  }
+  const flushRef = useRef(flush)
+  flushRef.current = flush
+  const deadlines = questions.map((q) => `${q.id}:${q.closes_at ?? ''}`).join('|')
+  useEffect(() => {
+    const timers = []
+    for (const q of questions) {
+      if (q.closes_at == null) continue
+      for (const lead of [1500, 0]) {
+        const wait = q.closes_at - lead - clock.now()
+        if (wait >= 0) timers.push(setTimeout(() => flushRef.current(q.id), wait))
+      }
+    }
+    return () => timers.forEach(clearTimeout)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deadlines])
 
   // Unlock: take the lock off, so the answer can be changed again (and locked again).
   const unlock = (q) => {

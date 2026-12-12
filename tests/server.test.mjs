@@ -2130,6 +2130,195 @@ await test('pictures and tables in a question: uploaded and checked, shown to st
   assert.equal((await call('GET', `/images/${id}`, { cookie: stu })).status, 404)
 })
 
+await test('Canvas: pair a section, bring the roster over, add students by hand, and send attendance and participation at the end of each class', async () => {
+  resetRateLimits()
+  const canvasMod = await imp('lib/server/canvas.js')
+  process.env.CANVAS_RETRY_MS = '0'
+  process.env.CANVAS_POLL_MS = '0'
+  delete process.env.CANVAS_BASE_URL
+  delete process.env.CANVAS_API_TOKEN
+
+  // ---- a pretend Canvas that follows the documented API ----
+  const BASE = 'https://canvas.test.edu'
+  const fake = { assignments: [], grades: {}, calls: [], token: 'test-token', throttleOnce: true, nextId: 9000, rejectAll: false }
+  const roster = [
+    { id: 501, name: 'Ann Alpha', email: 'cv1@pitt.edu', login_id: 'cv1', enrollments: [{ course_section_id: 1001 }] },
+    { id: 502, name: 'Bo Beta', email: 'bo@gmail.com', login_id: 'bbeta', enrollments: [{ course_section_id: 1001 }] },
+    { id: 503, name: 'Cy Nothing', email: '', login_id: null, enrollments: [{ course_section_id: 1001 }] },
+    { id: 504, name: 'Di Other', email: 'di@pitt.edu', login_id: 'di', enrollments: [{ course_section_id: 1002 }] },
+  ]
+  canvasMod.setCanvasTransport(async ({ method, url, headers, body }) => {
+    const u = new URL(url)
+    fake.calls.push(`${method} ${u.pathname}`)
+    const reply = (status, json, link = null) => ({ status, json, link, text: JSON.stringify(json) })
+    if (headers.Authorization !== `Bearer ${fake.token}` || fake.rejectAll) return reply(401, { errors: [{ message: 'Invalid access token.' }] })
+    if (fake.throttleOnce && u.pathname === '/api/v1/courses') {
+      fake.throttleOnce = false
+      return { status: 403, json: null, link: null, text: '403 Forbidden (Rate Limit Exceeded)' }
+    }
+    const form = new URLSearchParams(body || '')
+    const path = u.pathname.replace('/api/v1', '')
+    if (path === '/users/self') return reply(200, { id: 1, name: 'Pat Prof' })
+    if (path === '/courses') {
+      return reply(200, [
+        { id: 101, name: 'ACCT 0301 Fall 2026', course_code: 'ACCT0301', workflow_state: 'available', term: { name: 'Fall 2026', start_at: '2026-08-25T00:00:00Z', end_at: '2027-05-01T00:00:00Z' } },
+        { id: 102, name: 'ACCT 0301 Fall 2019', workflow_state: 'available', term: { name: 'Fall 2019', start_at: '2019-08-25T00:00:00Z', end_at: '2019-12-20T00:00:00Z' } },
+        { id: 103, name: 'ACCT 0302 Spring 2027', workflow_state: 'unpublished', term: { name: 'Spring 2027', start_at: '2027-01-10T00:00:00Z', end_at: '2027-05-01T00:00:00Z' } },
+      ])
+    }
+    if (path === '/courses/101/sections') return reply(200, [{ id: 1001, name: 'MWF 9:00', total_students: 3 }, { id: 1002, name: 'MWF 10:00', total_students: 1 }])
+    if (path === '/courses/101/users') {
+      // two pages, to prove the next link is followed
+      if (u.searchParams.get('page') === '2') return reply(200, roster.slice(2))
+      return reply(200, roster.slice(0, 2), `<${BASE}/api/v1/courses/101/users?page=2>; rel="next"`)
+    }
+    if (path === '/courses/101/assignments' && method === 'GET') return reply(200, fake.assignments)
+    if (path === '/courses/101/assignments' && method === 'POST') {
+      const a = { id: ++fake.nextId, name: form.get('assignment[name]'), points_possible: Number(form.get('assignment[points_possible]')), published: true, submission_types: form.getAll('assignment[submission_types][]'), grading_type: form.get('assignment[grading_type]') }
+      fake.assignments.push(a)
+      return reply(200, a)
+    }
+    let m = path.match(/^\/courses\/101\/assignments\/(\d+)$/)
+    if (m && method === 'PUT') {
+      fake.assignments.find((a) => a.id === Number(m[1])).points_possible = Number(form.get('assignment[points_possible]'))
+      return reply(200, {})
+    }
+    m = path.match(/^\/courses\/101\/assignments\/(\d+)\/submissions\/update_grades$/)
+    if (m) {
+      const g = (fake.grades[m[1]] ||= {})
+      for (const [k, v] of form) {
+        const mm = k.match(/^grade_data\[(\d+)\]\[posted_grade\]$/)
+        if (mm) g[mm[1]] = Number(v)
+      }
+      return reply(200, { id: 77, workflow_state: 'queued' })
+    }
+    if (path === '/progress/77') return reply(200, { id: 77, workflow_state: 'completed' })
+    return reply(404, { errors: [{ message: 'not found' }] })
+  })
+  const attendanceOf = () => fake.assignments.find((a) => a.name === 'Attendance')
+  const participationOf = () => fake.assignments.find((a) => a.name.toLowerCase() === 'participation')
+
+  // ---- not connected, then connected ----
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Canvas section' } })).data.section
+  assert.equal((await call('GET', '/instructor/canvas', { cookie: people.amy })).status, 403)
+  assert.deepEqual((await call('GET', '/instructor/canvas', { cookie: prof })).data.connection.configured, false)
+  assert.equal((await call('GET', '/instructor/canvas/courses', { cookie: prof })).status, 409, 'a clear message, not a crash')
+  process.env.CANVAS_BASE_URL = BASE
+  process.env.CANVAS_API_TOKEN = 'test-token'
+  const conn = (await call('GET', '/instructor/canvas', { cookie: prof })).data
+  assert.deepEqual([conn.connection.configured, conn.connection.user, conn.connection.host], [true, 'Pat Prof', 'canvas.test.edu'])
+  assert.ok(!JSON.stringify(conn).includes('test-token'), 'the token never leaves the server')
+
+  // ---- pair with a section in a current or future term ----
+  const courses = (await call('GET', '/instructor/canvas/courses', { cookie: prof })).data.courses
+  assert.deepEqual(courses.map((c) => c.name), ['ACCT 0301 Fall 2026', 'ACCT 0302 Spring 2027'], 'the course from 2019 is not offered; the unpublished future one is')
+  assert.equal((await call('PUT', `/instructor/sections/${sec.id}/canvas`, { cookie: prof, body: { course_id: '102', section_id: '1001' } })).status, 400)
+  assert.equal((await call('PUT', `/instructor/sections/${sec.id}/canvas`, { cookie: prof, body: { course_id: '101', section_id: '9999' } })).status, 400)
+  const paired = (await call('PUT', `/instructor/sections/${sec.id}/canvas`, { cookie: prof, body: { course_id: '101', section_id: '1001' } })).data.canvas
+  assert.deepEqual([paired.course.name, paired.section.name], ['ACCT 0301 Fall 2026', 'MWF 9:00'])
+
+  // ---- the roster: a preview first, then the real thing ----
+  const cv1 = await signIn('cv1@pitt.edu', '10.90.0.1') // already has an account, and signed in before
+  const preview = (await call('POST', `/instructor/sections/${sec.id}/canvas/roster`, { cookie: prof, body: { dry_run: true } })).data
+  assert.deepEqual([preview.dry_run, preview.in_canvas, preview.added, preview.already_here, preview.skipped.length], [true, 3, 1, 1, 1])
+  assert.equal((await call('GET', `/instructor/sections/${sec.id}/students`, { cookie: prof })).data.students.length, 0, 'a preview creates nothing')
+  const imported = (await call('POST', `/instructor/sections/${sec.id}/canvas/roster`, { cookie: prof, body: {} })).data
+  assert.deepEqual([imported.added, imported.already_here, imported.guessed_email, imported.skipped.map((x) => x.name)], [1, 1, 1, ['Cy Nothing']])
+  const students = (await call('GET', `/instructor/sections/${sec.id}/students`, { cookie: prof })).data.students
+  assert.deepEqual(students.map((x) => [x.name, x.email, x.canvas, x.signed_in]), [['Ann Alpha', 'cv1@pitt.edu', true, true], ['Bo Beta', 'bbeta@pitt.edu', true, false]])
+  assert.equal((await call('GET', '/me', { cookie: cv1 })).data.user.full_name, 'Ann Alpha', 'a name Canvas knows fills a blank one')
+
+  // ---- students added by hand ----
+  assert.equal((await call('POST', `/instructor/sections/${sec.id}/students`, { cookie: prof, body: { email: 'manual@gmail.com' } })).status, 400)
+  assert.equal((await call('POST', `/instructor/sections/${sec.id}/students`, { cookie: prof, body: { email: 'prof@pitt.edu' } })).status, 400)
+  const hand = (await call('POST', `/instructor/sections/${sec.id}/students`, { cookie: prof, body: { email: 'Manual@Pitt.edu', name: 'Max Manual' } })).data.student
+  assert.deepEqual([hand.email, hand.name, hand.canvas, hand.signed_in], ['manual@pitt.edu', 'Max Manual', false, false])
+  // an account nobody has signed into yet can be claimed with the day-one class code, like a brand new one
+  const code = (await call('POST', '/instructor/activation', { cookie: prof, body: { hours: 3 } })).data.code
+  assert.equal((await call('POST', '/auth/activate', { body: { email: 'manual@pitt.edu', code }, ip: '10.90.0.5' })).status, 200)
+  resetRateLimits()
+  assert.equal((await call('POST', '/auth/activate', { body: { email: 'manual@pitt.edu', code }, ip: '10.90.0.5' })).status, 409, 'once it has been used, it is an ordinary account')
+  await call('DELETE', '/instructor/activation', { cookie: prof })
+
+  // ---- a class: attendance and one right answer, then it ends ----
+  const bo = await signIn('bbeta@pitt.edu', '10.90.0.2')
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Canvas class', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 }, points_participation: 1, points_correct: 2 })).data.question
+  const runClass = async (who) => {
+    const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+    await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { attendance_open: true } })
+    const ac = (await call('POST', `/instructor/runs/${run.id}/attendance-code`, { cookie: prof })).data.code
+    for (const c of who) {
+      await call('POST', `/runs/${run.id}/checkin`, { cookie: c, body: { code: ac } })
+      await call('POST', `/runs/${run.id}/vibe`, { cookie: c, body: { mood: 'good' } })
+    }
+    await open(run.id, { question_ids: [q.id], seconds: 0 })
+    await call('POST', `/runs/${run.id}/answers`, { cookie: cv1, body: { answers: { [q.id]: { index: 1 } } } })
+    await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+    await call('PATCH', `/instructor/runs/${run.id}/questions/${q.id}`, { cookie: prof, body: { reveal: true } })
+    const ended = await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+    assert.equal(ended.status, 200, 'ending a class is never held up by Canvas')
+    for (let i = 0; i < 60; i++) {
+      const info = (await call('GET', '/instructor/canvas', { cookie: prof })).data.sections.find((x) => x.id === sec.id).canvas
+      if (info.last_sync && info.last_sync.at !== (runClass.prev || '')) return (runClass.prev = info.last_sync.at, info.last_sync)
+      await new Promise((r) => setTimeout(r, 25))
+    }
+    throw new Error('the sync after the class never happened')
+  }
+  fake.assignments.push({ id: 5000, name: 'participation', points_possible: 0, published: true }) // the instructor already made this one
+  const first = await runClass([cv1]) // Ann attends and answers; Bo is absent
+  assert.deepEqual([first.ok, first.trigger, first.attendance.created, first.participation.created], [true, 'class ended', true, false], 'attendance was made; the participation one that was already there was used')
+  assert.deepEqual([attendanceOf().points_possible, attendanceOf().grading_type, attendanceOf().submission_types], [1, 'points', ['none']])
+  assert.deepEqual(fake.grades[attendanceOf().id], { 501: 1, 502: 0 }, 'Ann was there, Bo was not; the student added by hand and the one Canvas has no email for are not sent')
+  assert.deepEqual([participationOf().points_possible, fake.grades[participationOf().id]], [3, { 501: 3, 502: 0 }])
+  assert.match(first.notes[0], /1 student isn’t linked to Canvas/)
+  assert.ok(fake.calls.filter((c) => c === 'GET /api/v1/courses').length >= 2, 'it was rate limited once and waited, then carried on')
+
+  // a second class adds to the totals; points per class and a fixed total are options
+  await call('PATCH', `/instructor/sections/${sec.id}/canvas`, { cookie: prof, body: { attendance_points: 2, participation_scale: 100 } })
+  const second = await runClass([cv1, bo])
+  assert.equal(attendanceOf().points_possible, 4, '2 classes x 2 points')
+  assert.deepEqual(fake.grades[attendanceOf().id], { 501: 4, 502: 2 })
+  assert.equal(participationOf().points_possible, 100)
+  assert.deepEqual(fake.grades[participationOf().id], { 501: 100, 502: 0 }, 'Ann earned everything available, so full marks out of 100')
+  assert.equal(second.participation.points_possible, 100)
+
+  // a preview sends nothing and creates nothing
+  const calls0 = fake.calls.length
+  fake.assignments.splice(0, fake.assignments.length) // someone deleted both assignments in Canvas
+  const dry = (await call('POST', `/instructor/sections/${sec.id}/canvas/sync`, { cookie: prof, body: { dry_run: true } })).data
+  assert.deepEqual([dry.dry_run, dry.attendance.created, dry.participation.created], [true, true, true], 'it says what it would create')
+  assert.equal(fake.assignments.length, 0)
+  assert.ok(!fake.calls.slice(calls0).some((c) => c.startsWith('POST') || c.startsWith('PUT')), 'a preview only reads')
+  const real = (await call('POST', `/instructor/sections/${sec.id}/canvas/sync`, { cookie: prof, body: {} })).data
+  assert.deepEqual([real.ok, fake.assignments.map((a) => a.name).sort()], [true, ['Attendance', 'participation']], 'put back automatically, under the names it had been using')
+
+  // a Canvas problem is reported, not hidden, and does not stop a class from ending
+  fake.rejectAll = true
+  const failed = await call('POST', `/instructor/sections/${sec.id}/canvas/sync`, { cookie: prof, body: {} })
+  assert.equal(failed.status, 502)
+  assert.match(failed.data.error, /didn’t accept the API token/)
+  assert.ok(!JSON.stringify(failed.data).includes('test-token'))
+  const afterFail = (await call('GET', '/instructor/canvas', { cookie: prof })).data.sections.find((x) => x.id === sec.id).canvas
+  assert.equal(afterFail.last_sync.ok, false)
+  fake.rejectAll = false
+
+  // auto sync can be switched off, and unpairing forgets the links but keeps the students
+  await call('PATCH', `/instructor/sections/${sec.id}/canvas`, { cookie: prof, body: { auto_sync: false } })
+  const n = fake.calls.length
+  const run3 = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await call('PATCH', `/instructor/runs/${run3.id}`, { cookie: prof, body: { status: 'ended' } })
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(fake.calls.length, n, 'with auto sync off, ending a class does not touch Canvas')
+  await call('DELETE', `/instructor/sections/${sec.id}/canvas`, { cookie: prof })
+  assert.equal((await call('GET', `/instructor/sections/${sec.id}/students`, { cookie: prof })).data.students.length, 3)
+  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM canvas_links WHERE section_id = ?', sec.id).n, 0)
+  assert.equal((await call('POST', `/instructor/sections/${sec.id}/canvas/sync`, { cookie: prof, body: {} })).status, 409)
+  canvasMod.setCanvasTransport(null)
+  delete process.env.CANVAS_BASE_URL
+  delete process.env.CANVAS_API_TOKEN
+})
+
 await test('clearing a session wipes what students did and keeps the questions; deleting works even with a class running', async () => {
   resetRateLimits()
   const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Clear section' } })).data.section

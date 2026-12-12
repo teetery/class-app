@@ -8,7 +8,7 @@ const LETTERS = 'ABCDEFGH'
 // The results of one question, drawn as bars in whatever style the person chose (it uses the same bar
 // classes as the projector, so the style settings apply). Once the answer is shown, the right
 // answer is highlighted green and the rest fade back.
-export default function ResultsChart({ q, results, keyData, onHide, columns = false }) {
+export default function ResultsChart({ q, results, keyData, onHide, columns = false, feelings = true }) {
   if (!results) return null
   const revealed = Boolean(keyData)
   const total = results.total || 0
@@ -39,7 +39,7 @@ export default function ResultsChart({ q, results, keyData, onHide, columns = fa
       <div className="stack">
         <WordCloud words={results.open.words} />
         <OpenList items={results.open.items} onHide={onHide} />
-        <Feelings counts={results.confidence} />
+        {feelings && <Feelings counts={results.confidence} />}
       </div>
     )
   } else {
@@ -77,7 +77,7 @@ export default function ResultsChart({ q, results, keyData, onHide, columns = fa
           ))}
         </div>
         <p className="vbars-total">{total} {total === 1 ? 'answer' : 'answers'}</p>
-        <Feelings counts={results.confidence} />
+        {feelings && <Feelings counts={results.confidence} />}
       </div>
     )
   }
@@ -101,7 +101,7 @@ export default function ResultsChart({ q, results, keyData, onHide, columns = fa
           </div>
         ))}
       </div>
-      <Feelings counts={results.confidence} />
+      {feelings && <Feelings counts={results.confidence} />}
     </div>
   )
 }

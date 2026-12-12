@@ -3,7 +3,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
-import { QRCodeSVG } from 'qrcode.react'
+import AttendanceCode from '@/components/AttendanceCode'
+import ClassHeader from '@/components/ClassHeader'
 import TopBar from '@/components/TopBar'
 import Countdown from '@/components/Countdown'
 import Icon from '@/components/Icon'
@@ -133,38 +134,17 @@ export default function RunControl() {
     <>
       <TopBar profile={profile} />
       <main className="wrap stack-lg control">
-        <header className="control-bar">
-          <div className="control-left">
-            <div className="control-id">
-              <span className={`chip ${live ? 'chip-live' : 'chip-ended'}`}>{live ? 'Live' : 'Ended'}</span>
-              {isQuiz && <span className="chip chip-quiz">Quiz</span>}
-              <span className="muted">{run.section.name}</span>
-            </div>
-            <h1 className="control-session">{run.title}</h1>
-            <div className="control-tools">
-              <a className="btn btn-secondary btn-small btn-icon" href={`/present/${run.id}`} target="_blank" rel="noopener noreferrer" title="Projector view" aria-label="Projector view">
-                <Icon name="expand" />
-              </a>
-              <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}`} title="Edit questions" aria-label="Edit questions">
-                <Icon name="pen" />
-              </Link>
-              <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}/grades`} title="Grades" aria-label="Grades">
-                <Icon name="table-list" />
-              </Link>
-            </div>
-          </div>
-          <div className="control-right">
-            <span className="control-stat" title="Students here">
-              <Icon name="users" label="Students here" /> <strong>{summary.attendance > 0 ? summary.attendance : summary.students_answered}</strong>
-            </span>
-            <span className="control-stat" title="Answers in for this question">
-              <Icon name="check" label="Answers in" /> <strong>{answersIn}</strong>
-            </span>
-            <span className="control-qr" title="Scan to open the class site">
-              <QRCodeSVG value={siteUrl} size={76} marginSize={0} />
-            </span>
-          </div>
-        </header>
+        <ClassHeader run={run} isQuiz={isQuiz} here={summary.attendance > 0 ? summary.attendance : summary.students_answered} answersIn={answersIn} siteUrl={siteUrl}>
+          <a className="btn btn-secondary btn-small btn-icon" href={`/present/${run.id}`} target={`projector-${run.id}`} rel="noopener noreferrer" title="Projector view" aria-label="Projector view">
+            <Icon name="expand" />
+          </a>
+          <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}`} title="Edit questions" aria-label="Edit questions">
+            <Icon name="pen" />
+          </Link>
+          <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}/grades`} title="Grades" aria-label="Grades">
+            <Icon name="table-list" />
+          </Link>
+        </ClassHeader>
 
         {error && <p className="error" role="alert">{error}</p>}
 
@@ -232,9 +212,10 @@ export default function RunControl() {
         <section className="attendance-row">
           <Icon name="user-check" label="Attendance" />
           <strong className="mono">{summary.attendance}{summary.enrolled > 0 && `/${summary.enrolled}`}</strong>
-          <span className="muted attendance-note">{run.attendance_open ? `code every ${settings.attendance_rotate_seconds}s, on the projector window` : 'checked in'}</span>
+          <span className="muted attendance-note">{run.attendance_open ? `new code every ${settings.attendance_rotate_seconds}s` : 'checked in'}</span>
+          {live && run.attendance_open && <AttendanceCode runId={runId} clock={clock} rotateSeconds={settings.attendance_rotate_seconds} />}
           {live && (
-            <button className={`btn btn-small ${run.attendance_open ? 'btn-secondary' : ''}`} onClick={() => act(() => patchRun({ attendance_open: !run.attendance_open }))}>
+            <button className={`btn btn-small ${run.attendance_open ? 'btn-secondary' : ''}`} onClick={() => { if (!run.attendance_open) window.open(`/present/${run.id}`, `projector-${run.id}`); act(() => patchRun({ attendance_open: !run.attendance_open })) }}>
               <Icon name={run.attendance_open ? 'xmark' : 'qrcode'} />
               {run.attendance_open ? 'Close' : 'Open'}
             </button>

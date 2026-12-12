@@ -9,9 +9,13 @@ import SimKey from '@/components/sim/SimKey'
 import SimProblem from '@/components/sim/SimProblem'
 import { api } from '@/lib/api'
 import { nextStep, projectorShows, stepRequest } from '@/lib/classFlow'
-import { KIND_LABELS, formatKey, formatNumber, isSim, matchesKey, percent, pointsLabel } from '@/lib/format'
+import { KIND_LABELS, formatKey, isSim } from '@/lib/format'
+import { kindIcon } from '@/lib/kindIcons'
+import ClassHeader from '@/components/ClassHeader'
+import Icon from '@/components/Icon'
 import Prompt from '@/components/Prompt'
 import { ReactionLayer } from '@/components/Reactions'
+import ResultsChart from '@/components/ResultsChart'
 import { useLive } from '@/lib/useLive'
 import { useNextStepKeys } from '@/lib/useNextStepKeys'
 import { useProfile } from '@/lib/useProfile'
@@ -162,15 +166,17 @@ export default function PresentPage() {
     )
   } else if (focusQ) {
     body = (
-      <QuestionStage
-        q={focusQ}
-        index={questions.findIndex((q) => q.id === focusQ.id)}
-        total={questions.length}
-        focus={focus}
-        clock={clock}
-        denominator={denominator}
-        denomLabel={denomLabel}
-      />
+      <div className="stage-question">
+        <ClassHeader run={run} isQuiz={isQuiz} here={summary.attendance > 0 ? summary.attendance : summary.students_answered} answersIn={focusQ.answered} siteUrl={origin} qrSize={104} />
+        <QuestionStage
+          q={focusQ}
+          index={questions.findIndex((q) => q.id === focusQ.id)}
+          total={questions.length}
+          focus={focus}
+          clock={clock}
+          answersIn={focusQ.answered}
+        />
+      </div>
     )
   } else if (isQuiz && asked) {
     const first = open[0]
@@ -290,57 +296,32 @@ export default function PresentPage() {
 
 // ---------------------------------------------------------------------------
 
-const LETTERS = 'ABCDEFGH'
-
-function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel }) {
+// A question on the projector: the same layout as the instructor's control panel (the question on the left two-thirds, the
+// responses on the right third), but public. The solution stays hidden until the instructor shows it, and the chart appears
+// only when they ask for it; until then the right side just counts the answers coming in.
+function QuestionStage({ q, index, total, focus, clock, answersIn }) {
   const results = focus.results // null until the instructor chooses to show the chart
   const keyData = focus.key // null until the answer is revealed
   const open = q.status === 'open'
   const revealed = Boolean(keyData)
-  const answered = q.answered
   const sim = isSim(q)
   const simQ = { ...q, sim: focus.sim }
-  // everyone has different numbers, so for these we count how many got it all, some, or none of it
-  const byCredit = Boolean(results && 'full' in results)
-
-  let rows = []
-  if (q.kind === 'mc') {
-    rows = q.choices.map((label, i) => ({
-      key: i,
-      mark: LETTERS[i],
-      label,
-      n: results ? Number(results.by_choice?.[String(i)] || 0) : 0,
-      isCorrect: revealed ? keyData.index === i : false,
-    }))
-  } else if (results && !byCredit) {
-    rows = (results.top || []).map((t, i) => ({
-      key: i,
-      mark: null,
-      label: q.kind === 'numeric' ? formatNumber(t.answer) : t.answer,
-      n: Number(t.n),
-      isCorrect: revealed ? matchesKey(q, keyData, t.answer) : false,
-    }))
-  }
-  const max = rows.reduce((m, r) => Math.max(m, r.n), 0)
-  const total_ = results?.total || 0
-  const creditRows = byCredit
-    ? [
-        { label: 'Fully correct', n: results.full, good: true },
-        { label: 'Partly correct', n: results.partial },
-        { label: 'No credit', n: results.none },
-      ]
-    : []
-  const creditMax = creditRows.reduce((m, r) => Math.max(m, r.n), 0)
 
   return (
-    <div className="stage-split">
-      <div className="stack-lg">
-        <div>
-          <p className="stage-meta">
-            <span>Question {index + 1} of {total}</span>
-            <span>{KIND_LABELS[q.kind]}</span>
-            <span>{pointsLabel(q)}</span>
-          </p>
+    <section className="now-card stage-card" aria-label="Question">
+      <div className="now-split">
+        <div className="now-left">
+          <header className="now-head">
+            <span className="now-num">
+              Q{index + 1}
+              <small>/{total}</small>
+            </span>
+            <Icon name={kindIcon(q)} label={KIND_LABELS[q.kind]} />
+            <span className={`chip chip-${q.status}`}>{open ? 'Open' : 'Closed'}</span>
+            {open && q.closes_at != null && (
+              <Countdown key={q.opened_at} closesAt={q.closes_at} clock={clock} startedAt={q.opened_at ? Date.parse(q.opened_at) : undefined} size="small" />
+            )}
+          </header>
           {focus.background && (
             <section className="scenario-card stage-scenario">
               <h2 className="scenario-title">{q.scenario_title}</h2>
@@ -348,126 +329,39 @@ function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel 
             </section>
           )}
           <Prompt text={q.prompt} image={q.image} as="h1" className="stage-prompt" />
-        </div>
 
-        {sim && focus.sim && (
-          <div className="stage-sim">
-            {revealed ? (
-              <>
-                <p className="stage-answer">Answer, using these example numbers</p>
-                <SimKey q={simQ} answerKey={keyData} />
-              </>
-            ) : (
-              <SimProblem q={simQ} />
-            )}
-            <p className="stage-fine">Every student has different numbers. This is one example.</p>
-          </div>
-        )}
-
-        {revealed && !sim && (
-          <p className="stage-answer">
-            Answer: <strong>{formatKey(q, keyData)}</strong>
-          </p>
-        )}
-        {revealed && focus.explanation && <p className="stage-explain">{focus.explanation}</p>}
-      </div>
-
-      <div className="stack-lg">
-        {open && q.closes_at != null && (
-          <Countdown closesAt={q.closes_at} clock={clock} startedAt={q.opened_at ? Date.parse(q.opened_at) : undefined} size="big" />
-        )}
-
-        {/* Only the count, never which answers. The chart below appears when the instructor asks for it. */}
-        <div className="count-panel">
-          <span className="count-number">
-            {answered}
-            {denominator >= answered && denominator > 0 && <span className="count-of"> / {denominator}</span>}
-          </span>
-          <span className="count-caption">
-            {open ? 'answered so far' : 'answered'}
-            {denominator > 0 ? ` · ${denominator} ${denomLabel}` : ''}
-          </span>
-        </div>
-
-        {q.kind === 'mc' && (
-          <div className="stage-choices">
-            {rows.map((r) => (
-              <div key={r.key} className={`tally-row ${r.isCorrect ? 'tally-correct' : ''} ${revealed && !r.isCorrect ? 'tally-dim' : ''}`}>
-                <span className="tally-mark">{r.mark}</span>
-                <span className="tally-label">{r.label}</span>
-                {results && (
-                  <>
-                    <span className="tally-count">
-                      {r.n}
-                      <span className="tally-pct"> {percent(r.n, total_)}%</span>
-                    </span>
-                    <span className="tally-bar" aria-hidden="true">
-                      <span className="tally-fill" style={{ width: `${max ? (r.n / max) * 100 : 0}%` }} />
-                    </span>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {q.kind !== 'mc' && results && !byCredit && (
-          <div>
-            <p className="tally-caption">Most common answers</p>
-            <div className="stage-choices">
-              {rows.length === 0 && <p className="tally-empty">No answers.</p>}
-              {rows.map((r) => (
-                <div key={r.key} className={`tally-row ${r.isCorrect ? 'tally-correct' : ''} ${revealed && !r.isCorrect ? 'tally-dim' : ''}`}>
-                  <span className="tally-mark" />
-                  <span className="tally-label">{r.label}</span>
-                  <span className="tally-count">
-                    {r.n}
-                    <span className="tally-pct"> {percent(r.n, total_)}%</span>
-                  </span>
-                  <span className="tally-bar" aria-hidden="true">
-                    <span className="tally-fill" style={{ width: `${max ? (r.n / max) * 100 : 0}%` }} />
-                  </span>
-                </div>
-              ))}
+          {sim && focus.sim && (
+            <div className="stage-sim">
+              {revealed ? (
+                <>
+                  <p className="stage-answer">Answer, using these example numbers</p>
+                  <SimKey q={simQ} answerKey={keyData} />
+                </>
+              ) : (
+                <SimProblem q={simQ} />
+              )}
+              <p className="stage-fine">Every student has different numbers. This is one example.</p>
             </div>
-          </div>
-        )}
+          )}
+          {revealed && !sim && (
+            <p className="stage-answer">
+              Answer: <strong>{formatKey(q, keyData)}</strong>
+            </p>
+          )}
+          {revealed && focus.explanation && <p className="stage-explain">{focus.explanation}</p>}
+        </div>
 
-        {byCredit && (
-          <div className="stage-choices">
-            {creditRows.map((r) => (
-              <div key={r.label} className={`tally-row ${r.good && revealed ? 'tally-correct' : ''}`}>
-                <span className="tally-mark" />
-                <span className="tally-label">{r.label}</span>
-                <span className="tally-count">
-                  {r.n}
-                  <span className="tally-pct"> {percent(r.n, total_)}%</span>
-                </span>
-                <span className="tally-bar" aria-hidden="true">
-                  <span className="tally-fill" style={{ width: `${creditMax ? (r.n / creditMax) * 100 : 0}%` }} />
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {results && (
-          <div className="tally-total">
-            <span>Answers</span>
-            <span className="mono">{total_}</span>
-          </div>
-        )}
-        {results && byCredit && total_ > 0 && (
-          <p className="stage-score">
-            Average credit <span className="mono">{Math.round(results.avg * 100)}%</span>
-          </p>
-        )}
-        {revealed && results && !byCredit && total_ > 0 && (
-          <p className="stage-score">
-            <span className="mono">{percent(results.correct, total_)}%</span> answered correctly
-          </p>
-        )}
+        <aside className="now-right" aria-label="Responses">
+          {results ? (
+            <ResultsChart q={q} results={results} keyData={keyData} columns feelings={false} />
+          ) : (
+            <div className="stage-waiting" role="status">
+              <span className="stage-waiting-number">{answersIn}</span>
+              <span>{answersIn === 1 ? 'answer in' : 'answers in'}</span>
+            </div>
+          )}
+        </aside>
       </div>
-    </div>
+    </section>
   )
 }

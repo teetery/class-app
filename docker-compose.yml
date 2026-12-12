@@ -30,6 +30,11 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:?set MAIL_FROM}
       MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Pitt Accounting}
+      # Optional: connect to Canvas LMS to bring rosters over and send attendance and participation scores.
+      # CANVAS_BASE_URL is the address you open Canvas at, CANVAS_API_TOKEN is a token from an instructor
+      # (Canvas > Account > Settings > New Access Token). Leave both blank to run without Canvas.
+      CANVAS_BASE_URL: ${CANVAS_BASE_URL:-}
+      CANVAS_API_TOKEN: ${CANVAS_API_TOKEN:-}
     volumes:
       # The database and its daily backups live here. The folder must exist and
       # be owned by uid 1000 before the first start (see the README).

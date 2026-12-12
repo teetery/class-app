@@ -198,7 +198,7 @@ t('opening it with a key encrypts everything in place and the app still reads it
     const x = rec.openResponse(db.get("SELECT * FROM responses WHERE id = 'x1'"))
     console.log(JSON.stringify({ email: u.email, name: u.full_name, answer: x.answer, score: x.score, version: db.get('PRAGMA user_version').user_version, found: db.get('SELECT id FROM users WHERE email = ?', rec.emailKey('olive.old@pitt.edu'))?.id }))
   `, OLD, { DB_ENCRYPTION_KEY: KEY_A })
-  assert.deepEqual(json(r), { email: 'olive.old@pitt.edu', name: 'Olive Oldname', answer: '{"text":"OLD-PLAIN-ANSWER-4242"}', score: 1, version: 13, found: 'u1' })
+  assert.deepEqual(json(r), { email: 'olive.old@pitt.edu', name: 'Olive Oldname', answer: '{"text":"OLD-PLAIN-ANSWER-4242"}', score: 1, version: 14, found: 'u1' })
 })
 
 t('and the old plain text is gone from every file: database, journal, backups, temporary copies', () => {

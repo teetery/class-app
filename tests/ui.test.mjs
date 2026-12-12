@@ -55,6 +55,7 @@ export { default as SaveStatus } from '@/components/SaveStatus'
 export { default as NowCard } from '@/components/NowCard'
 export { StudentWall, InstructorWall } from '@/components/Wall'
 export { default as Confidence } from '@/components/Confidence'
+export { default as CanvasSettings } from '@/components/CanvasSettings'
 export * as pb from '@/lib/promptBlocks'
 export { default as Prompt } from '@/components/Prompt'
 export { matchAccounts } from '@/components/sim/AccountSelect'
@@ -485,12 +486,12 @@ t('review of a closed accounting problem after the answer is shown', () => {
   const response = { answer: { entries: [[{ account: 'Wages Expense', side: 'D', amount: key.entries[0].lines[0].amount }]] }, credit: 0.5, is_correct: false, score: 1.5 }
   const review = { entries: [{ lines: [{ account: 'Wages Expense', side: 'D', amount: key.entries[0].lines[0].amount, ok: true }], missing: [{ side: 'C', account: 'wages payable', amount: key.entries[0].lines[0].amount }], credit: 0.5 }] }
   const html = h(e(U.ReviewItem, { q: closed, response, correct: key, review }))
-  assert.match(html, /Partly correct \(50%\)/)
+  assert.match(html, /Partial credit \(50%\)/)
   assert.match(html, /1\.5 of 2/)
   assert.match(html, /Correct entry/)
   // before the reveal: no score and no answer
   const hidden = h(e(U.ReviewItem, { q: closed, response, correct: undefined, review: undefined }))
-  assert.doesNotMatch(hidden, /1\.5 of 2|Correct entry|Partly correct/)
+  assert.doesNotMatch(hidden, /1\.5 of 2|Correct entry|Partial credit/)
   assert.match(hidden, /Answer saved/)
   // skipped: just the correct answer
   const skipped = h(e(U.ReviewItem, { q: closed, response: undefined, correct: key, review: undefined }))
@@ -507,8 +508,7 @@ const stageProps = (parsed, i, focus, qExtra = {}) => {
     total: 3,
     focus,
     clock: { now: () => Date.now() },
-    denominator: 120,
-    denomLabel: 'checked in',
+    answersIn: 37,
   }
 }
 
@@ -517,10 +517,12 @@ t('the projector shows the story, the problem, and only a count until results ar
   const { view } = asStudent(parsed, 2, 'example')
   const html = h(e(U.QuestionStage, stageProps(parsed, 2, { results: null, key: null, background: view.background, sim: view.sim })))
   assert.match(html, /Hartwell Consulting/)
-  assert.match(html, /<span class="count-number">37<span class="count-of"> \/ 120/)
+  assert.match(html, /class="stage-waiting-number">37</)
+  assert.match(html, /answers in/)
+  assert.match(html, /class="now-split"/, 'the same two-column layout as the control panel')
   assert.match(html, /class="stmt-table"/)
   assert.match(html, /stmt-blank/)
-  assert.doesNotMatch(html, /Fully correct|tally-bar/)
+  assert.doesNotMatch(html, /All of it|vbar/)
   assert.match(html, /Every student has different numbers/)
 })
 
@@ -529,10 +531,11 @@ t('with results shown: how many got it all, some, or none, and the average', () 
   const { view } = asStudent(parsed, 0, 'example')
   const results = { total: 100, correct: 60, full: 60, partial: 25, none: 15, avg: 0.78, by_choice: {}, top: [] }
   const html = h(e(U.QuestionStage, stageProps(parsed, 0, { results, key: null, background: null, sim: view.sim })))
-  assert.match(html, /Fully correct/)
-  assert.match(html, /Partly correct/)
-  assert.match(html, /No credit/)
-  assert.match(html, /Average credit <span class="mono">78%/)
+  for (const label of ['All of it', 'Part of it', 'None of it']) assert.match(html, new RegExp(label))
+  assert.equal(count(html, /class="vbar vbar-(full|partial|none)/g), 3, 'three standing bars, like the control panel')
+  assert.match(html, /vbar-count">60</)
+  assert.match(html, /100 answers/)
+  assert.doesNotMatch(html, /How sure students are/, 'the room is not shown the class\'s Got it / I\'m lost counts')
 })
 
 t('with the answer revealed: the worked example', () => {
@@ -934,6 +937,37 @@ t('adding a table or picture goes just under the first line of the question the 
   assert.equal(r.text, '1. First?\nA. Yes *\nB. No\n\n2. Second?\nimage: abc\nA. Yes *\nB. No', 'not between the choices')
   assert.equal(U.pb.insertIntoQuestion(text, 0, ['x']).text.split('\n')[1], 'x')
   assert.equal(U.pb.insertIntoQuestion('just words', 3, ['x']), null, 'no question to put it in')
+})
+
+t('a question with a table in it is reviewed full width, with the student\'s answer and the right one below the table', () => {
+  const q = { id: 'q1', kind: 'numeric', prompt: 'Total of the debit column?\n| Account | Debit |\n|---|---:|\n| Cash | 4,000 |', points: 3, points_participation: 1, points_correct: 2 }
+  const html = h(e(U.ReviewItem, { q, response: { answer: { value: 9000 }, score: 1, credit: 0, is_correct: false }, correct: { value: 10000 } }))
+  assert.match(html, /<li class="review-item has-table/)
+  assert.ok(html.indexOf('</table>') < html.indexOf('Your answer') && html.indexOf('Your answer') < html.indexOf('Correct answer'), 'table, then their answer, then the correct one')
+  // an ordinary question is laid out as before
+  const plain = h(e(U.ReviewItem, { q: { ...q, prompt: 'Total of the debit column?' }, response: { answer: { value: 9000 }, score: 1, credit: 0, is_correct: false }, correct: { value: 10000 } }))
+  assert.doesNotMatch(plain, /has-table/)
+})
+
+t('Canvas settings: explains what to set when it is not connected, and shows each section\'s pairing when it is', () => {
+  const off = h(e(U.CanvasSettings, { initial: { connection: { configured: false, problem: 'not-set' }, sections: [] } }))
+  assert.match(off, /Canvas isn’t connected/)
+  assert.match(off, /CANVAS_BASE_URL/)
+  assert.match(off, /CANVAS_API_TOKEN/)
+  assert.match(off, /New Access Token/)
+  const bad = h(e(U.CanvasSettings, { initial: { connection: { configured: false, problem: 'bad-url' }, sections: [] } }))
+  assert.match(bad, /should be an https address/)
+  const on = h(e(U.CanvasSettings, { initial: {
+    connection: { configured: true, host: 'canvas.pitt.edu', user: 'Pat Prof' },
+    sections: [
+      { id: 's1', name: 'MWF 9:00', canvas: { course: { id: '101', name: 'ACCT 0301 Fall 2026' }, section: { id: '1001', name: 'Section 1' }, attendance: { id: null, name: 'Attendance', per_class: 1 }, participation: { id: null, name: 'Participation', scale: null }, auto_sync: true, last_sync: null, students: 30, linked: 28 } },
+      { id: 's2', name: 'MWF 10:00', canvas: null },
+    ],
+  } }))
+  assert.match(on, /Connected to canvas\.pitt\.edu as Pat Prof/)
+  assert.match(on, /MWF 9:00.*ACCT 0301 Fall 2026 · Section 1/s, 'a paired section shows what it is paired with')
+  assert.match(on, /MWF 10:00.*Not paired/s)
+  assert.doesNotMatch(on, /Canvas isn’t connected/)
 })
 
 t('ranks read naturally, including the awkward ones', () => {
