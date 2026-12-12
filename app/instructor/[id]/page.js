@@ -13,7 +13,7 @@ import { useLive } from '@/lib/useLive'
 import { useProfile } from '@/lib/useProfile'
 
 // Questions with their own numbers, formulas, or a scenario are edited as text; the simple form can't hold them.
-const needsText = (q) => isSim(q) || q.defs.length > 0 || Boolean(q.scenario_id) || (q.kind === 'numeric' && typeof q.correct?.value === 'string')
+const needsText = (q) => isSim(q) || q.kind === 'match' || q.kind === 'sort' || q.multi || q.defs.length > 0 || Boolean(q.scenario_id) || (q.kind === 'numeric' && typeof q.correct?.value === 'string')
 
 // The question as one sample student would see it.
 function examplePrompt(q, scenarios) {

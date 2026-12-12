@@ -18,7 +18,7 @@ fs.mkdirSync(path.join(work, 'lib/server'), { recursive: true })
 for (const f of fs.readdirSync(path.join(root, 'lib/server'))) {
   fs.copyFileSync(path.join(root, 'lib/server', f), path.join(work, 'lib/server', f))
 }
-for (const f of ['grading.js', 'format.js', 'prefs.js', 'questionText.js', 'sim.js', 'accounts.js', 'simTemplates.js', 'answerQueue.js']) {
+for (const f of ['grading.js', 'format.js', 'prefs.js', 'questionText.js', 'sim.js', 'accounts.js', 'simTemplates.js', 'answerQueue.js', 'structured.js', 'vibe.js']) {
   fs.copyFileSync(path.join(root, 'lib', f), path.join(work, 'lib', f))
 }
 fs.writeFileSync(path.join(work, 'package.json'), '{"type":"module"}')
@@ -278,7 +278,11 @@ await test('sign-in works, roles come from INSTRUCTOR_EMAILS, logout and expiry 
   assert.equal((await call('GET', '/me', { cookie })).status, 401)
 
   const c2 = await signIn('old@pitt.edu')
-  assert.equal((await atOffset(31 * 86400_000, () => call('GET', '/me', { cookie: c2 }))).status, 401)
+  assert.equal((await atOffset(151 * 86400_000, () => call('GET', '/me', { cookie: c2 }))).status, 401, 'a phone left alone for 150 days is signed out')
+  // but using the app keeps it going: each visit starts the 150 days again
+  const c3 = await signIn('lasting@pitt.edu', '10.30.0.1')
+  assert.equal((await atOffset(100 * 86400_000, () => call('GET', '/me', { cookie: c3 }))).status, 200, 'still signed in after 100 days')
+  assert.equal((await atOffset(200 * 86400_000, () => call('GET', '/me', { cookie: c3 }))).status, 200, 'and 100 days after that, because it was used in between')
 })
 
 await test('cross-site POSTs are refused', async () => {
@@ -298,11 +302,11 @@ for (const n of ['amy', 'bob', 'cat', 'dave', 'eve', 'zoe']) people[n] = await s
 
 await test('instructor defaults: 60 seconds, 1 + 1 points, and they can be changed', async () => {
   const g = await call('GET', '/instructor/settings', { cookie: prof })
-  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', extra_accounts: '' })
+  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, extra_accounts: '' })
   const bad = [{ default_timer_seconds: 3 }, { default_timer_seconds: 90.5 }, { default_points_correct: -1 }, { default_points_participation: 'x' }, { attendance_rotate_seconds: 5 }, { attendance_rotate_seconds: 20.5 }, { attendance_rotate_seconds: 500 }, { attendance_grace_seconds: 100 }, { attendance_grace_seconds: -1 }]
   for (const b of bad) assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: b })).status, 400, JSON.stringify(b))
   const ok = await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 90, default_points_correct: 2 } })
-  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', extra_accounts: '' })
+  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, extra_accounts: '' })
   await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 60, default_points_correct: 1 } })
   assert.equal((await call('GET', '/instructor/settings', { cookie: people.amy })).status, 403)
 })
@@ -1351,6 +1355,7 @@ await test('attendance and scores across the semester, released only as answers 
   await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { attendance_open: true } })
   const code = (await call('POST', `/instructor/runs/${run.id}/attendance-code`, { cookie: prof })).data.code
   assert.equal((await call('POST', `/runs/${run.id}/checkin`, { cookie: hana, body: { code } })).status, 200)
+  assert.equal((await call('POST', `/runs/${run.id}/vibe`, { cookie: hana, body: { mood: 'good' } })).status, 200) // checking in comes with the vibe check
   await open(run.id, { question_ids: [q1.id], seconds: 0 })
   await ans(hana, q1.id, { index: 1 }) // right: 1 + 2
   await ans(hugo, q1.id, { index: 0 }) // wrong: 1
@@ -1539,6 +1544,656 @@ await test('an explanation reaches students, the projector and their record only
   assert.equal(tooLong.status, 400)
   assert.match(tooLong.data.error, /1000 characters/)
   assert.equal((await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })).status, 200)
+})
+
+await test('a person chooses a style, it is remembered for their account, and bad choices are refused', async () => {
+  resetRateLimits()
+  const c = await signIn('stylish@pitt.edu', '10.7.0.1')
+  assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, 'bold', 'the default look')
+  for (const style of ['clean', 'professional', 'friendly', 'bold']) {
+    const r = await call('PATCH', '/me', { cookie: c, body: { style } })
+    assert.equal(r.status, 200)
+    assert.equal(r.data.user.style, style)
+    assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, style, 'and it is still there on the next visit')
+  }
+  assert.equal((await call('PATCH', '/me', { cookie: c, body: { style: 'neon' } })).status, 400)
+  assert.equal((await call('PATCH', '/me', { cookie: c, body: { style: '<script>' } })).status, 400)
+  assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, 'bold', 'a refused change changes nothing')
+  // style is independent of light/dark and the accent color
+  await call('PATCH', '/me', { cookie: c, body: { style: 'clean', theme: 'dark', accent: 'teal' } })
+  const me = (await call('GET', '/me', { cookie: c })).data.user
+  assert.deepEqual([me.style, me.theme, me.accent], ['clean', 'dark', 'teal'])
+})
+
+await test('"select all that apply" earns partial credit, never tells students which are right, and is counted pick by pick', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Select-all section' } })).data.section
+  const who = {}
+  for (const [name, ip] of [['sa1', '10.8.0.1'], ['sa2', '10.8.0.2'], ['sa3', '10.8.0.3'], ['sa4', '10.8.0.4'], ['sa5', '10.8.0.5']]) {
+    who[name] = await signIn(`${name}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: who[name], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Select all', mode: 'quiz' } })).data.session.id
+  await call('POST', `/instructor/sessions/${sid}/import`, { cookie: prof, body: { text: `1. Which of these are current assets?
+A. Cash *
+B. Land
+C. Accounts receivable *
+D. Inventory *
+points: 1 + 3
+
+2. Which topics should we review? (any number)
+type: multi
+A. Accruals
+B. Depreciation
+C. Reconciliations` } })
+  const [q, poll] = (await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions
+  assert.deepEqual(q.correct, { indexes: [0, 2, 3] })
+  assert.equal(q.multi, true)
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { seconds: 0 }) // a quiz opens every question together
+  const send = (name, qid, answer) => call('POST', `/runs/${run.id}/answers`, { cookie: who[name], body: { answers: { [qid]: answer } } })
+  const score = async (name, qid, answer) => {
+    const r = (await send(name, qid, answer)).data
+    return r.results[qid] ? { credit: r.results[qid].credit, score: r.results[qid].score, ok: r.results[qid].is_correct } : { error: r.errors[qid] }
+  }
+
+  assert.deepEqual(await score('sa1', q.id, { indexes: [0, 2, 3] }), { credit: 1, score: 4, ok: true }, 'all three, nothing else: full marks')
+  assert.deepEqual(await score('sa2', q.id, { indexes: [0, 2] }), { credit: 0.6667, score: 3, ok: false }, 'two of three: two thirds of the 3 points')
+  assert.deepEqual(await score('sa3', q.id, { indexes: [0, 1] }), { credit: 0, score: 1, ok: false }, 'one right and one wrong cancel out')
+  assert.deepEqual(await score('sa4', q.id, { indexes: [0, 1, 2, 3] }), { credit: 0.6667, score: 3, ok: false }, 'ticking everything is not rewarded')
+  assert.equal((await score('sa5', q.id, { index: 0 })).credit, 0.3333, 'an answer in the one-choice shape still counts (as that single pick)')
+  assert.match((await score('sa5', q.id, { indexes: [] })).error, /at least one/)
+  assert.match((await score('sa5', q.id, { indexes: [9] })).error, /at least one/)
+  assert.deepEqual((await send('sa1', q.id, { indexes: [3, 0, 2, 2, 0] })).data.results[q.id].answer, { indexes: [0, 2, 3] }, 'duplicates and order are tidied')
+
+  // a poll that allows several has no key: answering earns participation only
+  const p = (await send('sa1', poll.id, { indexes: [0, 2] })).data.results[poll.id]
+  assert.deepEqual([p.is_correct, p.credit, p.score], [null, null, 1])
+
+  // students are told it allows several, but never which ones are right
+  const st = (await call('GET', `/runs/${run.id}/state`, { cookie: who.sa2 })).data
+  const view = st.questions.find((x) => x.id === q.id)
+  assert.equal(view.multi, true)
+  assert.ok(!('correct' in view))
+  assert.ok(!JSON.stringify(st).includes('"indexes":[0,2,3]'), 'the key is not in what students receive while it is open')
+
+  // counted pick by pick
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${q.id}`, { cookie: prof, body: { reveal: true, show_results: true } })
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { focus_question_id: q.id } })
+  const results = (await call('GET', `/instructor/runs/${run.id}/present`, { cookie: prof })).data.focus.results
+  assert.deepEqual(results.by_choice, { 0: 5, 1: 2, 2: 3, 3: 2 }, 'sa1 [0,2,3] + sa2 [0,2] + sa3 [0,1] + sa4 [0,1,2,3] + sa5 [0]: A five times, B twice, C three times, D twice')
+  assert.equal(results.total, 5)
+  assert.equal(results.correct, 1, 'only a perfect answer counts as correct')
+  // after the reveal, a student's key lists all the right choices
+  assert.deepEqual((await call('GET', `/runs/${run.id}/state`, { cookie: who.sa2 })).data.keys[q.id], { indexes: [0, 2, 3] })
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+})
+
+await test('students can say "Got it!" or "I\'m lost", it is saved with the answer, counted, and changes with the answer', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Confidence section' } })).data.section
+  const c = {}
+  for (const [name, ip] of [['cf1', '10.9.0.1'], ['cf2', '10.9.0.2'], ['cf3', '10.9.0.3']]) {
+    c[name] = await signIn(`${name}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: c[name], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Confidence', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  const send = (name, answer, confidences, revs) => call('POST', `/runs/${run.id}/answers`, { cookie: c[name], body: { answers: { [q.id]: answer }, confidences, revs } })
+  const mine = async (name) => (await call('GET', `/runs/${run.id}/state`, { cookie: c[name] })).data.responses[q.id]
+  const counts = async () => (await call('GET', `/instructor/runs/${run.id}/stage`, { cookie: prof })).data.focus.results.confidence
+
+  // answering first, then saying how sure you are (the same answer sent again with the feeling attached)
+  assert.equal((await send('cf1', { index: 1 }, undefined, { [q.id]: 100 })).data.results[q.id].confidence, null)
+  assert.equal((await mine('cf1')).confidence, null)
+  assert.equal((await send('cf1', { index: 1 }, { [q.id]: 'got' }, { [q.id]: 200 })).data.results[q.id].confidence, 'got')
+  assert.equal((await mine('cf1')).confidence, 'got')
+  assert.equal((await mine('cf1')).score, 2, 'saying how sure you are does not change the points (a right answer is worth 1 + 1)')
+
+  await send('cf2', { index: 0 }, { [q.id]: 'lost' })
+  await send('cf3', { index: 1 }, { [q.id]: 'maybe' }) // not a real value: ignored, not an error
+  assert.equal((await mine('cf3')).confidence, null)
+  assert.deepEqual(await counts(), { got: 1, lost: 1 })
+
+  // changing the answer asks again: the old feeling does not carry over to a different answer
+  await send('cf1', { index: 0 })
+  assert.equal((await mine('cf1')).confidence, null)
+  assert.deepEqual(await counts(), { got: 0, lost: 1 })
+  // an older request arriving late cannot bring back an old feeling
+  const late = (await send('cf1', { index: 1 }, { [q.id]: 'got' }, { [q.id]: 1 })).data.results[q.id]
+  assert.equal(late.stale, true)
+  assert.equal(late.confidence, null)
+  assert.equal((await mine('cf1')).confidence, null)
+
+  // ---- and it is in the gradebook, on screen and in the export ----
+  await send('cf1', { index: 1 }, { [q.id]: 'got' })
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+  const book = (await call('GET', `/instructor/sessions/${sid}/grades`, { cookie: prof })).data
+  const row = (u) => book.rows.find((r) => r.username === u)
+  assert.equal(book.has_confidence, true)
+  assert.deepEqual([row('cf1').confidence[q.id], row('cf1').got, row('cf1').lost], ['got', 1, 0])
+  assert.deepEqual([row('cf2').confidence[q.id], row('cf2').got, row('cf2').lost], ['lost', 0, 1])
+  assert.deepEqual([row('cf3').confidence[q.id], row('cf3').got, row('cf3').lost], [null, 0, 0], 'no feeling given is blank, not "lost"')
+  const m = toMatrix(book, { perQuestion: true })
+  assert.deepEqual(m[0].slice(-3), ['Got it', 'Lost', 'Q1 confidence'])
+  const line = (u) => m.find((r) => r[1] === u)
+  assert.deepEqual(line('cf1').slice(-3), [1, 0, 'Got it'])
+  assert.deepEqual(line('cf2').slice(-3), [0, 1, 'Lost'])
+  assert.deepEqual(line('cf3').slice(-3), [0, 0, ''])
+  assert.deepEqual(toMatrix(book, { perQuestion: false })[0].slice(-2), ['Got it', 'Lost'], 'the summary columns stay when the per-question ones are off')
+  // a session where nobody said how sure they were has no such columns cluttering the export
+  assert.equal(toMatrix({ columns: [{ id: 'a', label: 'Q1' }], rows: [], has_confidence: false })[0].includes('Got it'), false)
+})
+
+await test('open responses: counted into a word cloud, and the instructor can hide one without it counting against the student', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Open section' } })).data.section
+  const w = {}
+  for (const [n, ip] of [['op1', '10.10.0.1'], ['op2', '10.10.0.2'], ['op3', '10.10.0.3'], ['op4', '10.10.0.4']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Open', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'text', prompt: 'In a few words: what is accrual accounting?' })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  const say = (n, text) => call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [q.id]: { text } } } })
+  await say('op1', 'Revenue is recorded when earned')
+  await say('op2', 'Recording revenue when it is earned, not when cash arrives')
+  await say('op3', 'Matching expenses to revenue')
+  await say('op4', 'SPAM spam spam, something rude')
+  const stage = async () => (await call('GET', `/instructor/runs/${run.id}/stage`, { cookie: prof })).data.focus.results
+  let r = await stage()
+  assert.equal(r.open.items.length, 4)
+  const top = Object.fromEntries(r.open.words.map((x) => [x.word, x.n]))
+  assert.equal(top.revenue, 3, 'a word said in three answers is counted three times')
+  assert.equal(top.earned, 2)
+  assert.equal(top.the, undefined, 'filler words are left out')
+  assert.equal(top.is, undefined, 'and so are tiny ones')
+  assert.equal(top.spam, 3, 'spam counted too, until the instructor hides it')
+  const spam = r.open.items.find((x) => x.text.includes('SPAM'))
+  assert.ok(!('student_id' in spam) && !JSON.stringify(r.open).includes('op4'), 'responses are anonymous')
+
+  // hiding: gone from the cloud and the list shown to everyone, but the student still counts as having answered and keeps their points
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/responses/${spam.id}`, { cookie: prof, body: { hidden: true } })).status, 200)
+  r = await stage()
+  assert.equal(r.total, 4, 'still four answered')
+  assert.equal(r.open.words.find((x) => x.word === 'spam'), undefined, 'out of the word cloud')
+  assert.deepEqual(r.open.items.find((x) => x.id === spam.id).hidden, true, 'the instructor still sees it, marked hidden')
+  assert.ok(!r.top.some((t) => String(t.answer).includes('spam')), 'and out of the common answers')
+  assert.equal((await call('GET', `/runs/${run.id}/state`, { cookie: w.op4 })).data.responses[q.id].score, 1, 'the student keeps their point')
+  await call('PATCH', `/instructor/runs/${run.id}/responses/${spam.id}`, { cookie: prof, body: { hidden: false } })
+  assert.equal((await stage()).open.words.find((x) => x.word === 'spam')?.n, 3, 'and it can be brought back')
+
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/responses/${spam.id}`, { cookie: w.op1, body: { hidden: true } })).status, 403, 'students cannot')
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/responses/nope`, { cookie: prof, body: { hidden: true } })).status, 404)
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+})
+
+await test('a student sees their own rank, privately, and only from answers that have been shown', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Rank section' } })).data.section
+  const w = {}
+  for (const [n, ip] of [['rk1', '10.11.0.1'], ['rk2', '10.11.0.2'], ['rk3', '10.11.0.3'], ['rk4', '10.11.0.4'], ['rk5', '10.11.0.5']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Rank', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  for (const [n, i] of [['rk1', 1], ['rk2', 1], ['rk3', 0], ['rk4', 0]]) await call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [q.id]: { index: i } } } })
+  const rank = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.rank
+
+  assert.equal(await rank('rk1'), null, 'nothing has been shown: no rank, which would give away who was right')
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  assert.equal(await rank('rk1'), null, 'closed is not enough')
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${q.id}`, { cookie: prof, body: { reveal: true } })
+
+  assert.deepEqual(await rank('rk1'), { place: 1, of: 4, points: 2, possible: 2 })
+  assert.deepEqual(await rank('rk2'), { place: 1, of: 4, points: 2, possible: 2 }, 'a tie shares the place')
+  assert.deepEqual(await rank('rk3'), { place: 3, of: 4, points: 1, possible: 2 }, 'the next place skips, as in a race')
+  assert.equal(await rank('rk5'), null, 'someone who has not answered has no rank')
+  // private: what a student receives holds nobody else's points
+  const mine = JSON.stringify((await call('GET', `/runs/${run.id}/state`, { cookie: w.rk3 })).data)
+  assert.ok(!mine.includes('"place":1'), "another student's place is nowhere in it")
+  assert.deepEqual(Object.keys((await call('GET', `/runs/${run.id}/state`, { cookie: w.rk3 })).data.rank).sort(), ['of', 'place', 'points', 'possible'])
+
+  // the instructor can turn it off for everyone
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { show_rank: false } })
+  assert.equal(await rank('rk1'), null)
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { show_rank: true } })
+  assert.notEqual(await rank('rk1'), null)
+  assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: { show_rank: 'yes' } })).status, 400)
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+})
+
+await test('the question wall: anonymous, upvoted, sealed at rest, and moderated by the instructor', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Wall section' } })).data.section
+  const w = {}
+  for (const [n, ip] of [['wl1', '10.12.0.1'], ['wl2', '10.12.0.2'], ['wl3', '10.12.0.3']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id] } })
+  }
+  const outsider = await signIn('wl-out@pitt.edu', '10.12.0.9') // in no section
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Wall', mode: 'live' } })).data.session.id
+  await add(sid, { kind: 'text', prompt: 'Anything' })
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  const post = (n, text) => call('POST', `/runs/${run.id}/wall`, { cookie: w[n], body: { text } })
+  const wall = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.wall
+  const SECRET = 'Why is depreciation not a cash expense?'
+
+  const a = (await post('wl1', `   ${SECRET}  `)).data.id
+  const b = (await post('wl2', 'Can you repeat the adjusting entry for wages?')).data.id
+  const c = (await post('wl3', 'Will this be on the exam?')).data.id
+  assert.equal((await post('wl1', '   ')).status, 400, 'empty')
+  assert.equal((await post('wl1', 'x'.repeat(281))).status, 400, 'too long')
+  assert.equal((await call('POST', `/runs/${run.id}/wall`, { cookie: outsider, body: { text: 'hi' } })).status, 403, 'someone from another section cannot post')
+
+  // votes: one each, toggling, counted
+  assert.deepEqual((await call('POST', `/runs/${run.id}/wall/${b}/vote`, { cookie: w.wl1 })).data, { voted: true })
+  await call('POST', `/runs/${run.id}/wall/${b}/vote`, { cookie: w.wl3 })
+  await call('POST', `/runs/${run.id}/wall/${c}/vote`, { cookie: w.wl2 })
+  assert.deepEqual((await call('POST', `/runs/${run.id}/wall/${c}/vote`, { cookie: w.wl2 })).data, { voted: false }, 'voting again takes the vote back')
+  let seen = await wall('wl1')
+  assert.deepEqual(seen.map((p) => [p.text.slice(0, 10), p.votes]), [['Can you re', 2], ['Why is dep', 0], ['Will this ', 0]], 'most votes first, then oldest')
+  assert.equal(seen[0].voted, true)
+  assert.equal(seen.find((p) => p.id === a).mine, true, 'you know which is yours')
+  assert.equal(seen.find((p) => p.id === b).mine, false)
+  assert.equal(seen.find((p) => p.id === a).text, SECRET, 'trimmed')
+
+  // anonymous: nothing in what anyone receives says who asked
+  for (const n of ['wl1', 'wl2', 'wl3']) {
+    const payload = JSON.stringify(await wall(n))
+    for (const id of ['student_id', 'wl1@', 'wl2@', 'wl3@']) assert.ok(!payload.includes(id), `${id} must not appear`)
+  }
+  const ins = (await call('GET', `/instructor/runs/${run.id}`, { cookie: prof })).data
+  assert.ok(!JSON.stringify(ins.wall).includes('student_id'), 'not even the instructor is told who asked')
+
+  // sealed at rest
+  const stored = dbmod.get('SELECT sealed FROM wall_posts WHERE id = ?', a).sealed
+  assert.match(stored, /^s1:/)
+  assert.ok(!stored.includes('depreciation'))
+
+  // moderation: pin, answer, hide
+  await call('PATCH', `/instructor/runs/${run.id}/wall/${c}`, { cookie: prof, body: { pinned: true } })
+  await call('PATCH', `/instructor/runs/${run.id}/wall/${b}`, { cookie: prof, body: { answered: true } })
+  seen = await wall('wl1')
+  assert.deepEqual(seen.map((p) => [p.id === c ? 'c' : p.id === a ? 'a' : 'b', p.pinned, p.answered]), [['c', true, false], ['a', false, false], ['b', false, true]], 'pinned first, answered last')
+  await call('PATCH', `/instructor/runs/${run.id}/wall/${a}`, { cookie: prof, body: { hidden: true } })
+  assert.equal((await wall('wl2')).some((p) => p.id === a), false, 'students no longer see a hidden question')
+  assert.equal((await call('GET', `/instructor/runs/${run.id}`, { cookie: prof })).data.wall.find((p) => p.id === a).hidden, true, 'the instructor does, marked')
+  assert.equal((await call('POST', `/runs/${run.id}/wall/${a}/vote`, { cookie: w.wl2 })).status, 404, 'and cannot vote on it')
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/wall/${a}`, { cookie: w.wl1, body: { hidden: false } })).status, 403, 'students cannot moderate')
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/wall/nope`, { cookie: prof, body: { hidden: true } })).status, 404)
+  assert.equal((await call('PATCH', `/instructor/runs/${run.id}/wall/${b}`, { cookie: prof, body: { pinned: 'yes' } })).status, 400)
+
+  // you can take down your own, and only your own
+  assert.equal((await call('DELETE', `/runs/${run.id}/wall/${c}`, { cookie: w.wl1 })).status, 404)
+  assert.equal((await call('DELETE', `/runs/${run.id}/wall/${c}`, { cookie: w.wl3 })).status, 200)
+  assert.equal((await wall('wl1')).some((p) => p.id === c), false)
+
+  // slow down: five a minute, and no more than twenty in a class
+  resetRateLimits()
+  let status
+  for (let i = 0; i < 6; i++) status = (await post('wl2', `question number ${i}`)).status
+  assert.equal(status, 429, 'the sixth in a minute is refused')
+
+  // the instructor can switch it off, and it stops with the class
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { wall_enabled: false } })
+  assert.equal((await post('wl1', 'still there?')).status, 403)
+  assert.deepEqual(await wall('wl1'), [])
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { wall_enabled: true } })
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+  resetRateLimits()
+  assert.equal((await post('wl1', 'after class')).status, 409)
+})
+
+await test('matching and sorting: graded part by part, and the answer is never in the order a student is shown', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Match section' } })).data.section
+  const w = {}
+  for (const [n, ip] of [['mt1', '10.13.0.1'], ['mt2', '10.13.0.2'], ['mt3', '10.13.0.3'], ['mt4', '10.13.0.4']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Structured', mode: 'quiz' } })).data.session.id
+  const imp = await call('POST', `/instructor/sessions/${sid}/import`, { cookie: prof, body: { text: `1. Match each account to its type.
+type: match
+match: Cash | Asset
+match: Accounts Payable | Liability
+match: Service Revenue | Revenue
+match: Accounts Receivable | Asset
+option: Equity
+points: 1 + 4
+explain: Receivables are owed to us.
+
+2. Put the accounting cycle in order.
+step: Record transactions in the journal
+step: Post to the ledger
+step: Prepare a trial balance
+step: Prepare the statements
+points: 1 + 4` } })
+  assert.equal(imp.status, 200, JSON.stringify(imp.data))
+  const [qm, qs] = (await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions
+
+  // the instructor sees what they wrote, in the order they wrote it
+  assert.deepEqual([qm.kind, qs.kind], ['match', 'sort'])
+  assert.deepEqual(qm.items.map((x) => x.text), ['Cash', 'Accounts Payable', 'Service Revenue', 'Accounts Receivable'])
+  assert.deepEqual(qm.options.map((x) => x.text), ['Asset', 'Liability', 'Revenue', 'Equity'])
+  assert.deepEqual(qm.correct, { map: [0, 1, 2, 0] })
+  assert.deepEqual(qs.items.map((x) => x.text), ['Record transactions in the journal', 'Post to the ledger', 'Prepare a trial balance', 'Prepare the statements'])
+
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { seconds: 0 })
+  const view = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.questions
+  const mine = async (n, id) => (await view(n)).find((x) => x.id === id)
+
+  // students: their own order, never the authored one, and no answer in sight
+  const orders = []
+  for (const n of ['mt1', 'mt2', 'mt3', 'mt4']) {
+    const sort = await mine(n, qs.id)
+    const ids = sort.items.map((x) => x.i)
+    assert.notDeepEqual(ids, [0, 1, 2, 3], `${n}'s sort does not start in the right order`)
+    assert.deepEqual([...ids].sort(), [0, 1, 2, 3], 'but it has every item')
+    assert.equal(sort.choices, null, 'the authored list is not sent')
+    assert.ok(!('correct' in sort))
+    orders.push(ids.join(''))
+    assert.deepEqual((await mine(n, qs.id)).items.map((x) => x.i), ids, 'and it is the same every time they look')
+    const match = await mine(n, qm.id)
+    assert.deepEqual(match.items.map((x) => x.text), ['Cash', 'Accounts Payable', 'Service Revenue', 'Accounts Receivable'])
+    assert.equal(new Set(match.options.map((x) => x.text)).size, 4)
+    assert.equal(match.choices, null)
+  }
+  assert.ok(new Set(orders).size > 1, 'different students are shown different orders: ' + orders.join(' '))
+  const optionOrders = new Set()
+  for (const n of ['mt1', 'mt2', 'mt3', 'mt4']) optionOrders.add((await mine(n, qm.id)).options.map((x) => x.i).join(''))
+  assert.ok(optionOrders.size > 1, 'the options are shuffled per student too: ' + [...optionOrders].join(' '))
+  assert.ok(!JSON.stringify((await call('GET', `/runs/${run.id}/state`, { cookie: w.mt1 })).data).includes('"map":['), 'no key in what students receive')
+
+  const send = (n, qid, answer) => call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [qid]: answer } } })
+  const credit = async (n, qid, answer) => {
+    const r = (await send(n, qid, answer)).data
+    return r.results[qid] ? { credit: r.results[qid].credit, score: r.results[qid].score, ok: r.results[qid].is_correct } : { error: r.errors[qid] }
+  }
+
+  // matching: each item is worth the same
+  assert.deepEqual(await credit('mt1', qm.id, { map: [0, 1, 2, 0] }), { credit: 1, score: 5, ok: true })
+  assert.deepEqual(await credit('mt2', qm.id, { map: [0, 1, 0, 3] }), { credit: 0.5, score: 3, ok: false }, 'two of four')
+  assert.deepEqual(await credit('mt3', qm.id, { map: [1, 0, 3, 2] }), { credit: 0, score: 1, ok: false })
+  assert.equal((await credit('mt4', qm.id, { map: [0, null, 2, null] })).credit, 0.5, 'leaving some blank is allowed; they just do not score')
+  assert.match((await credit('mt4', qm.id, { map: [0, 1] })).error, /Match every item/)
+  assert.match((await credit('mt4', qm.id, { map: [0, 1, 2, 9] })).error, /Pick one of the options/)
+  assert.match((await credit('mt4', qm.id, { map: [null, null, null, null] })).error, /at least one/)
+
+  // sorting: each place in the order counts
+  assert.deepEqual(await credit('mt1', qs.id, { order: [0, 1, 2, 3] }), { credit: 1, score: 5, ok: true })
+  assert.deepEqual(await credit('mt2', qs.id, { order: [1, 0, 2, 3] }), { credit: 0.5, score: 3, ok: false }, 'two swapped: the other two places are right')
+  assert.deepEqual(await credit('mt3', qs.id, { order: [3, 2, 1, 0] }), { credit: 0, score: 1, ok: false }, 'completely reversed')
+  assert.match((await credit('mt4', qs.id, { order: [0, 1, 2] })).error, /every item in order/)
+  assert.match((await credit('mt4', qs.id, { order: [0, 0, 1, 2] })).error, /every item in order/)
+  assert.match((await credit('mt4', qs.id, { order: [0, 1, 2, 7] })).error, /every item in order/)
+  assert.equal((await credit('mt4', qs.id, { order: [0, 1, 3, 2] })).credit, 0.5)
+
+  // results: how many got each part right
+  await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { focus_question_id: qm.id } })
+  let focus = (await call('GET', `/instructor/runs/${run.id}/stage`, { cookie: prof })).data.focus
+  assert.equal(focus.results.partsTotal, 4)
+  assert.deepEqual(focus.results.parts.map((p) => [p.label, p.right]), [['Cash', 3], ['Accounts Payable', 2], ['Service Revenue', 2], ['Accounts Receivable', 1]], 'mt1 all; mt2 Cash+AP; mt3 none; mt4 Cash+Service Revenue')
+  assert.equal(focus.results.correct, 1)
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { focus_question_id: qs.id } })
+  focus = (await call('GET', `/instructor/runs/${run.id}/stage`, { cookie: prof })).data.focus
+  assert.deepEqual(focus.results.parts.map((p) => p.right), [2, 2, 2, 2], 'every place was right for two students: mt1 got all four, mt2 places 3 and 4, mt3 none, mt4 places 1 and 2')
+
+  // the answer arrives in words once shown, and the explanation with it
+  assert.ok(!JSON.stringify((await call('GET', `/runs/${run.id}/state`, { cookie: w.mt1 })).data).includes('Receivables are owed'))
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${qm.id}`, { cookie: prof, body: { reveal: true } })
+  await call('PATCH', `/instructor/runs/${run.id}/questions/${qs.id}`, { cookie: prof, body: { reveal: true } })
+  const after = (await call('GET', `/runs/${run.id}/state`, { cookie: w.mt2 })).data
+  assert.deepEqual(after.keys[qm.id].pairs[3], { item: 'Accounts Receivable', option: 'Asset' })
+  assert.deepEqual(after.keys[qs.id].texts, ['Record transactions in the journal', 'Post to the ledger', 'Prepare a trial balance', 'Prepare the statements'])
+  assert.match(after.explanations[qm.id], /owed to us/)
+  // and it is in their record, with their own order
+  const rec = (await call('GET', `/my/history/${sid}`, { cookie: w.mt2 })).data
+  assert.equal(rec.questions.length, 2)
+  assert.deepEqual(rec.questions.find((x) => x.question.id === qs.id).question.items.map((x) => x.i).join(''), (await mine('mt2', qs.id)).items.map((x) => x.i).join(''), 'the same order they saw in class')
+  assert.deepEqual(rec.questions.find((x) => x.question.id === qs.id).key.order, [0, 1, 2, 3])
+
+  // the projector has a (shared) shuffled order too, never the answer
+  const proj = (await call('GET', `/instructor/runs/${run.id}/present`, { cookie: prof })).data.questions.find((x) => x.id === qs.id)
+  assert.notDeepEqual(proj.items.map((x) => x.i), [0, 1, 2, 3])
+  assert.equal(proj.choices, null)
+
+  // once students have answered, the number of items and options is fixed (the wording can change)
+  const text = (await call('GET', `/instructor/sessions/${sid}/questions-text`, { cookie: prof })).data.text
+  assert.match(text, /match: Cash \| Asset/)
+  assert.match(text, /step: Post to the ledger/)
+  const fewer = await call('PUT', `/instructor/sessions/${sid}/questions-text`, { cookie: prof, body: { text: text.replace('match: Accounts Receivable | Asset\n', '') } })
+  assert.equal(fewer.status, 409)
+  assert.match(fewer.data.error, /can’t be added or removed/)
+  const reworded = await call('PUT', `/instructor/sessions/${sid}/questions-text`, { cookie: prof, body: { text: text.replace('match: Cash | Asset', 'match: Cash on hand | Asset').replace('step: Post to the ledger', 'step: Post each entry to the ledger') } })
+  assert.equal(reworded.status, 200, JSON.stringify(reworded.data))
+  const reread = (await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions
+  assert.equal(reread[0].items[0].text, 'Cash on hand')
+  assert.equal(reread[1].items[1].text, 'Post each entry to the ledger')
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+})
+
+await test('the vibe check: required right after checking in, enforced by the server, private, sealed, and tracked', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Vibe section' } })).data.section
+  const w = {}
+  for (const [n, ip, name] of [['vb1', '10.14.0.1', 'Vera Bell'], ['vb2', '10.14.0.2', 'Wes Cole'], ['vb3', '10.14.0.3', 'Xia Dunn']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id], full_name: name } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Vibes', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { attendance_open: true } })
+  const code = (await call('POST', `/instructor/runs/${run.id}/attendance-code`, { cookie: prof })).data.code
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  const state = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data
+  const answer = (n) => call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [q.id]: { index: 1 } } } })
+  const vibe = (n, body) => call('POST', `/runs/${run.id}/vibe`, { cookie: w[n], body })
+  const NOTE = 'Honestly overwhelmed by the midterm and the job hunt'
+
+  // not checked in: nothing to answer yet, and nothing in the way
+  assert.equal((await state('vb1')).vibe_required, false)
+  assert.equal((await vibe('vb1', { mood: 'good' })).status, 409, 'check in first')
+  assert.equal((await answer('vb3')).data.results[q.id].score, 2, 'a student who did not check in is not held up')
+
+  // checking in switches it on
+  assert.equal((await call('POST', `/runs/${run.id}/checkin`, { cookie: w.vb1, body: { code } })).status, 200)
+  assert.equal((await state('vb1')).vibe_required, true)
+  const blocked = await answer('vb1')
+  assert.equal(blocked.status, 409)
+  assert.match(blocked.data.error, /vibe check first/, 'the server refuses answers, not just the screen')
+  assert.deepEqual((await state('vb1')).vibe_required, true, 'and reloading does not get around it')
+
+  // what is accepted
+  assert.equal((await vibe('vb1', { mood: 'great' })).status, 400)
+  assert.equal((await vibe('vb1', {})).status, 400)
+  assert.equal((await vibe('vb1', { mood: 'bad', note: 'x'.repeat(501) })).status, 400)
+  assert.equal((await state('vb1')).vibe_required, true, 'refused attempts do not count')
+  assert.equal((await vibe('vb1', { mood: 'not_great', note: `   ${NOTE}  \n ` })).status, 200)
+  assert.equal((await state('vb1')).vibe_required, false)
+  assert.equal((await answer('vb1')).status, 200, 'now they can take part')
+
+  // a second student, no note (it is optional)
+  await call('POST', `/runs/${run.id}/checkin`, { cookie: w.vb2, body: { code } })
+  assert.equal((await vibe('vb2', { mood: 'amazing' })).status, 200)
+  assert.equal((await vibe('vb2', { mood: 'good', note: '' })).status, 200, 'changing it replaces it')
+
+  // the instructor sees who said what, with the students who may need a word first
+  const ins = (await call('GET', `/instructor/runs/${run.id}`, { cookie: prof })).data.vibes
+  assert.deepEqual(ins.counts, { amazing: 0, good: 1, ok: 0, not_great: 1, bad: 0 })
+  assert.equal(ins.total, 2)
+  assert.deepEqual(ins.people.map((p) => [p.name, p.mood, p.note]), [['Vera Bell', 'not_great', NOTE], ['Wes Cole', 'good', '']])
+
+  // private from other students, and sealed in the file
+  const others = JSON.stringify(await state('vb2'))
+  assert.ok(!others.includes('overwhelmed') && !others.includes('Vera'), 'nobody else sees it')
+  const row = dbmod.get('SELECT sealed FROM vibe_checks WHERE student_id = (SELECT id FROM users WHERE email = ?)', rec.emailKey('vb1@pitt.edu'))
+  assert.match(row.sealed, /^s1:/)
+  assert.ok(!row.sealed.includes('overwhelmed'))
+  assert.equal(JSON.stringify(dbmod.all('SELECT * FROM vibe_checks')).includes('not_great'), false, 'not even the mood is readable in the table')
+
+  // the instructor can switch it off, and a student checking in then is not held
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { vibe_check_required: false } })
+  const w4 = await signIn('vb4@pitt.edu', '10.14.0.4')
+  await call('PATCH', '/me', { cookie: w4, body: { section_ids: [sec.id] } })
+  await call('POST', `/runs/${run.id}/checkin`, { cookie: w4, body: { code } })
+  assert.equal((await call('GET', `/runs/${run.id}/state`, { cookie: w4 })).data.vibe_required, false)
+  assert.equal((await call('POST', `/runs/${run.id}/answers`, { cookie: w4, body: { answers: { [q.id]: { index: 1 } } } })).status, 200)
+  await call('PUT', '/instructor/settings', { cookie: prof, body: { vibe_check_required: true } })
+  assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: { vibe_check_required: 'yes' } })).status, 400)
+
+  // and it is in the gradebook and its export
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { status: 'ended' } })
+  const book = (await call('GET', `/instructor/sessions/${sid}/grades`, { cookie: prof })).data
+  const gb = (u) => book.rows.find((r) => r.username === u)
+  assert.equal(book.has_vibe, true)
+  assert.deepEqual([gb('vb1').vibe, gb('vb1').vibe_note, gb('vb2').vibe, gb('vb3').vibe], ['not_great', NOTE, 'good', null])
+  const m = toMatrix(book, { perQuestion: false })
+  assert.deepEqual(m[0].slice(-2), ['Vibe', 'Vibe note'])
+  assert.deepEqual(m.find((r) => r[1] === 'vb1').slice(-2), ['Not great', NOTE])
+  assert.deepEqual(m.find((r) => r[1] === 'vb3').slice(-2), ['', ''])
+})
+
+await test('the class code signs new students in on day one, and can never be used to become someone else', async () => {
+  resetRateLimits()
+  const activate = (email, code, ip = '10.40.0.1') => call('POST', '/auth/activate', { body: { email, code }, ip })
+  assert.equal((await activate('act0@pitt.edu', '123456')).status, 400, 'no code has been made yet')
+  assert.equal((await call('POST', '/instructor/activation', { cookie: people.amy, body: {} })).status, 403, 'students cannot make one')
+
+  const made = (await call('POST', '/instructor/activation', { cookie: prof, body: { hours: 24 } })).data
+  assert.equal(made.active, true)
+  assert.match(made.code, /^\d{6}$/)
+  const stored = dbmod.get("SELECT value FROM settings WHERE key = 'activation_sealed'").value
+  assert.ok(stored.startsWith('s1:') && !stored.includes(made.code), 'the code is sealed in the database')
+
+  // a brand-new student: wrong code refused, right code signs them in on this device
+  assert.equal((await activate('act1@pitt.edu', made.code === '000000' ? '111111' : '000000')).status, 400)
+  const ok = await activate('act1@pitt.edu', ` ${made.code} `)
+  assert.equal(ok.status, 200, JSON.stringify(ok.data))
+  const cookie = ok.res.headers.get('set-cookie').split(';')[0]
+  assert.match(ok.res.headers.get('set-cookie'), /Max-Age=12960000/, '150 days')
+  assert.equal((await call('GET', '/me', { cookie })).data.user.email, 'act1@pitt.edu')
+  assert.equal((await call('GET', '/instructor/activation', { cookie: prof })).data.activated, 1)
+
+  // the narrow rules: nobody who already exists, no instructors, only the school's addresses
+  assert.equal((await activate('act1@pitt.edu', made.code)).status, 409, 'a second device for the same email must use an emailed code')
+  assert.equal((await activate('amy@pitt.edu', made.code)).status, 409, 'and so must anyone who has ever signed in')
+  assert.equal((await activate('prof@pitt.edu', made.code)).status, 403, 'an instructor address can never be claimed with the room\'s code')
+  assert.equal((await activate('someone@gmail.com', made.code)).status, 400)
+  assert.equal(dbmod.get('SELECT activated_via FROM users WHERE email = ?', rec.emailKey('amy@pitt.edu')).activated_via, 'email')
+
+  // later sign-ins use an emailed code, as before
+  const again = await signIn('act1@pitt.edu', '10.40.0.2')
+  assert.equal((await call('GET', '/me', { cookie: again })).data.user.email, 'act1@pitt.edu')
+
+  // guessing is limited, and the code can be ended or can run out
+  resetRateLimits()
+  let last
+  for (let i = 0; i < 9; i++) last = await activate('guess@pitt.edu', '000001')
+  assert.equal(last.status, 429, 'too many tries for one email')
+  resetRateLimits()
+  assert.equal((await atOffset(25 * 3600_000, () => activate('late@pitt.edu', made.code))).status, 400, 'it has expired a day later')
+  await call('DELETE', '/instructor/activation', { cookie: prof })
+  assert.equal((await activate('late2@pitt.edu', made.code)).status, 400, 'ended by the instructor')
+  assert.equal((await call('GET', '/instructor/activation', { cookie: prof })).data.active, false)
+})
+
+await test('a slow email does not trap the student: asking again keeps the earlier code working', async () => {
+  const email = 'slowmail@pitt.edu'
+  const ask = async (offsetMs = 0) => {
+    resetRateLimits()
+    const before = sent.length
+    const r = await atOffset(offsetMs, () => call('POST', '/auth/request', { body: { email }, ip: '10.20.0.1' }))
+    assert.equal(r.status, 200, JSON.stringify(r.data))
+    return sent[sent.length - 1].text.match(/\b(\d{6})\b/)[1]
+  }
+  const tryCode = async (code, offsetMs = 0) => {
+    resetRateLimits()
+    return atOffset(offsetMs, () => call('POST', '/auth/verify', { body: { email, code }, ip: '10.20.0.1' }))
+  }
+  const MIN = 60_000
+
+  // the first email is slow, so the student asks again; the first one then arrives and still works
+  const first = await ask()
+  const second = await ask()
+  assert.notEqual(first, second)
+  assert.equal((await tryCode(first)).status, 200, 'the slow first email works when it finally turns up')
+
+  // signing in uses them all up (a code is good once)
+  assert.equal((await tryCode(second)).status, 400, 'one sign-in, one use')
+
+  // three are good at once; a fourth retires the oldest
+  const a = await ask()
+  const b = await ask()
+  const c = await ask()
+  const d = await ask()
+  assert.equal((await tryCode(a)).status, 400, 'the oldest of four is retired')
+  for (const x of [b, c]) {
+    const w = await tryCode('000000')
+    assert.equal(w.status, 400)
+    void x
+  }
+  assert.equal((await tryCode(c)).status, 200, 'but the three newest all work')
+
+  // each runs out on its own schedule, ten minutes after it was sent
+  const e1 = await ask(0)
+  const e2 = await ask(8 * MIN)
+  assert.equal((await tryCode(e1, 11 * MIN)).status, 400, 'the first ran out after ten minutes')
+  assert.equal((await tryCode(e2, 11 * MIN)).status, 200, 'the second, sent later, is still good')
+
+  // wrong guesses are still counted across all of them, and still lock it
+  const f1 = await ask()
+  const f2 = await ask()
+  for (let i = 0; i < 5; i++) assert.equal((await tryCode(i === 0 ? '111111' : '222222')).status, 400)
+  assert.equal((await tryCode(f2)).status, 400, 'five wrong guesses lock every code for that address')
+  assert.equal((await tryCode(f1)).status, 400)
+
+  // and the safety limits are untouched: still a gap between requests
+  resetRateLimits()
+  await call('POST', '/auth/request', { body: { email }, ip: '10.20.0.1' })
+  assert.equal((await call('POST', '/auth/request', { body: { email }, ip: '10.20.0.1' })).status, 429)
+  // the list of codes holds only fingerprints
+  const row = dbmod.get('SELECT * FROM login_codes WHERE email = ?', rec.emailKey(email))
+  assert.ok(!row.older.includes(email.split('@')[0]))
+  assert.ok(JSON.parse(row.older).every((c) => /^[0-9a-f]{20,}$/.test(c.h)))
+})
+
+await test('the instructor can send themselves a test email to see how fast email really is', async () => {
+  resetRateLimits()
+  const before = sent.length
+  const r = await call('POST', '/instructor/test-email', { cookie: prof })
+  assert.equal(r.status, 200, JSON.stringify(r.data))
+  assert.equal(sent.length, before + 1)
+  const m = sent[sent.length - 1]
+  assert.equal(m.to, 'prof@pitt.edu', 'it goes to their own address, never anyone else\'s')
+  assert.match(m.subject, /test email, sent \d/)
+  assert.ok(!/\b\d{6}\b/.test(m.text.replace(/\d{1,2}:\d{2}:\d{2}/g, '')), 'and holds no sign-in code')
+  assert.deepEqual(Object.keys(r.data).sort(), ['acceptedMs', 'from', 'host', 'port', 'response', 'sentAt'])
+  assert.ok(Date.now() - Date.parse(r.data.sentAt) < 5000)
+  // students cannot use it, and it cannot be used to flood
+  assert.equal((await call('POST', '/instructor/test-email', { cookie: people.amy })).status, 403)
+  for (let i = 0; i < 4; i++) await call('POST', '/instructor/test-email', { cookie: prof })
+  assert.equal((await call('POST', '/instructor/test-email', { cookie: prof })).status, 429)
+  // if the mail service refuses it, they are told so plainly
+  resetRateLimits()
+  setMailer(async () => { throw new Error('535 Authentication failed') })
+  const bad = await call('POST', '/instructor/test-email', { cookie: prof })
+  setMailer(async (mm) => sent.push(mm))
+  assert.equal(bad.status, 502)
+  assert.match(bad.data.error, /would not take it: 535 Authentication failed/)
 })
 
 await test('a delayed older answer cannot overwrite a newer one (a retry on bad Wi-Fi is safe)', async () => {

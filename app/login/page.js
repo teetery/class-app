@@ -6,6 +6,7 @@ import {
   friendlyAuthError,
   getMyProfile,
   normalizeEmail,
+  activateWithClassCode,
   sendLoginCode,
   verifyLoginCode,
 } from '@/lib/auth'
@@ -17,9 +18,16 @@ function nextPath() {
 }
 
 export default function LoginPage() {
-  const [step, setStep] = useState('email') // 'email' | 'code'
+  const [step, setStep] = useState('email') // 'email' | 'code' | 'class' (the instructor's single code for day one)
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
+  // After a code is sent, asking for another waits a little: mail can take a minute or two, and the first one still works.
+  const [wait, setWait] = useState(0)
+  useEffect(() => {
+    if (wait <= 0) return undefined
+    const t = setTimeout(() => setWait((w) => w - 1), 1000)
+    return () => clearTimeout(t)
+  }, [wait])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -48,6 +56,7 @@ export default function LoginPage() {
       await sendLoginCode(clean)
       setEmail(clean)
       setStep('code')
+      setWait(45)
     } catch (err) {
       setError(friendlyAuthError(err))
     } finally {
@@ -73,13 +82,35 @@ export default function LoginPage() {
     }
   }
 
+  // First day: the instructor's class code signs a new student in on this device, no email needed.
+  async function handleClassCode(e) {
+    e.preventDefault()
+    setError('')
+    setNotice('')
+    const clean = normalizeEmail(email)
+    if (!clean) return
+    if (code.trim().length < 6) {
+      setError('Enter the 6-digit class code.')
+      return
+    }
+    setBusy(true)
+    try {
+      await activateWithClassCode(clean, code)
+      window.location.assign(nextPath())
+    } catch (err) {
+      setError(friendlyAuthError(err))
+      setBusy(false)
+    }
+  }
+
   async function resend() {
     setError('')
     setNotice('')
     setBusy(true)
     try {
       await sendLoginCode(email)
-      setNotice('A new code is on its way.')
+      setNotice('Another code is on its way. Use whichever arrives first; both work.')
+      setWait(45)
     } catch (err) {
       setError(friendlyAuthError(err))
     } finally {
@@ -116,13 +147,38 @@ export default function LoginPage() {
           <button className="btn btn-block" disabled={busy}>
             {busy ? 'Sending…' : 'Email me a code'}
           </button>
+          <button type="button" className="btn btn-quiet btn-block" onClick={() => { setStep('class'); setError(''); setCode('') }}>
+            I have the class code
+          </button>
+        </form>
+      ) : step === 'class' ? (
+        <form className="card stack" onSubmit={handleClassCode}>
+          <div>
+            <h2 className="card-title">Join with the class code</h2>
+            <p className="muted">Your instructor will share a 6-digit code. It signs you in on this device, no email needed.</p>
+          </div>
+          <div className="field">
+            <label htmlFor="email2">Pitt email</label>
+            <input id="email2" className="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" placeholder={`username@${EMAIL_DOMAIN}`} value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="classcode">Class code</label>
+            <input id="classcode" className="input input-code" inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
+          </div>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button className="btn btn-block" disabled={busy}>
+            {busy ? 'Joining…' : 'Join'}
+          </button>
+          <button type="button" className="btn btn-quiet btn-block" onClick={() => { setStep('email'); setError(''); setCode('') }}>
+            Email me a code instead
+          </button>
         </form>
       ) : (
         <form className="card stack" onSubmit={handleCode}>
           <div>
             <h2 className="card-title">Enter your code</h2>
             <p className="muted">
-              We sent a 6-digit code to <strong>{email}</strong>. It can take a minute to arrive.
+              We sent a 6-digit code to <strong>{email}</strong>. It can take a minute or two, so check your junk folder too.
             </p>
           </div>
           <div className="field">
@@ -145,8 +201,8 @@ export default function LoginPage() {
             {busy ? 'Checking…' : 'Sign in'}
           </button>
           <div className="row spread">
-            <button type="button" className="btn btn-quiet btn-small" onClick={resend} disabled={busy}>
-              Send a new code
+            <button type="button" className="btn btn-quiet btn-small" onClick={resend} disabled={busy || wait > 0} title="Your first code keeps working">
+              {wait > 0 ? `Send another code (${wait}s)` : 'Send another code'}
             </button>
             <button
               type="button"

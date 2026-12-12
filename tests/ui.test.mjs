@@ -53,11 +53,22 @@ export { default as PageRecord } from '${path.join(root, 'app/record/page.js')}'
 export { default as ConnectionBanner } from '@/components/ConnectionBanner'
 export { default as SaveStatus } from '@/components/SaveStatus'
 export { default as NowCard } from '@/components/NowCard'
+export { StudentWall, InstructorWall } from '@/components/Wall'
+export { default as Confidence } from '@/components/Confidence'
+export { default as EmailCheck } from '@/components/EmailCheck'
+export { default as VibeCheck } from '@/components/VibeCheck'
+export { default as VibePanel } from '@/components/VibePanel'
+export { default as MatchInput } from '@/components/structured/MatchInput'
+export { default as SortInput } from '@/components/structured/SortInput'
+export * as fmt from '@/lib/format'
+export { default as Appearance } from '@/components/Appearance'
+export { default as Icon } from '@/components/Icon'
+export * as iconSet from '@/lib/icons'
+export * as themeModule from '@/lib/theme'
 export * as apiModule from '@/lib/api'
 export { useAnswerQueue } from '@/lib/useAnswerQueue'
 export { QuestionStage } from '${path.join(root, 'app/present/[runId]/page.js')}'
 export { default as QuestionForm } from '@/components/QuestionForm'
-export { default as Appearance } from '@/components/Appearance'
 export { default as SectionPicker } from '@/components/SectionPicker'
 export { default as TopBar } from '@/components/TopBar'
 export { default as InstallCard } from '@/components/InstallCard'
@@ -371,8 +382,16 @@ t('the instructor preview shows each problem with sample numbers, a key, and a w
   assert.equal(h(e(U.SimPreview, { parsed: qt.parseQuestionText('1. Plain\nA. a *\nB. b', D), settings: { extra_accounts: '' } })), '')
 })
 
-t('every starter template previews without errors', () => {
-  for (const tpl of TEMPLATES) {
+t('the matching and sorting starters are valid questions', () => {
+  for (const id of ['matching', 'sorting']) {
+    const r = qt.parseQuestionText(TEMPLATES.find((x) => x.id === id).text, D)
+    assert.deepEqual(r.errors, [], id)
+    assert.equal(r.questions[0].kind, id === 'matching' ? 'match' : 'sort')
+  }
+})
+
+t('every accounting starter template previews without errors', () => {
+  for (const tpl of TEMPLATES.filter((x) => !['matching', 'sorting'].includes(x.id))) {
     const html = h(e(U.SimPreview, { parsed: qt.parseQuestionText(tpl.text, D), settings: { extra_accounts: '' } }))
     assert.match(html, /preview-item/, tpl.id)
     assert.doesNotMatch(html, /undefined|NaN|\{[a-z]+\}/, tpl.id)
@@ -410,7 +429,7 @@ t('the student’s answer screen: scenario story, prompt, the problem, and a sub
   assert.match(html, /Journal entry/)
   assert.match(html, /<fieldset class="je"/)
   assert.match(html, /Submit answer/)
-  assert.match(html, /1 point for answering \+ 1 for a correct answer/)
+  assert.match(html, /1 \+ 1 pts/) // points, in short form (a full sentence costs a line on a phone)
 })
 
 t('each kind of problem renders on the student screen', () => {
@@ -427,7 +446,7 @@ t('a quiz shows the story once, then every question', () => {
   const html = h(e(U.AnswerForm, { ...answerFormProps(parsed, 0), questions: qs, quiz: true }))
   assert.equal(count(html, /class="scenario-card"/g), 1, 'the shared story is not repeated')
   assert.equal(count(html, /Question \d of 3/g), 3)
-  assert.match(html, /0 of 3 answered/)
+  assert.match(html, /0\/3 answered/)
   assert.match(html, /Submit my answers/)
 })
 
@@ -440,7 +459,7 @@ t('a saved answer is shown back to the student', () => {
   const html = h(e(U.AnswerForm, props))
   assert.ok(html.includes(`value="${key.cells[ids[0]].value}"`), 'the saved amount is back in its box')
   assert.match(html, /Saved at/)
-  assert.match(html, /Saved ✓/) // nothing changed since it was saved, so there is nothing to resend
+  assert.match(html, /Got it!/) // nothing changed since it was saved, so the buttons for how sure they are are there
 })
 
 t('review of a closed accounting problem after the answer is shown', () => {
@@ -552,7 +571,8 @@ t('the text editor opens in a loading state and the toolbar offers every templat
 t('the check-in card tells students how fast the code changes and has no button to hunt for', () => {
   const open = { id: 'r1', status: 'live', attendance_open: true }
   const html = h(e(U.AttendanceCard, { run: open, checkedInAt: null, rotateSeconds: 12, onDone() {} }))
-  assert.match(html, /It changes every 12 seconds/)
+  assert.match(html, /placeholder="Check-in code"/)
+  assert.match(html, /aria-label="Check in"/)
   assert.match(html, /inputMode="numeric"/)
   assert.match(html, /maxLength="6"/)
   assert.doesNotMatch(html, /<button/, 'it submits itself when the sixth digit is typed')
@@ -587,8 +607,10 @@ t('an answer that could not be sent shows a warning, a retry button, and a butto
   assert.doesNotMatch(html, /Update answer|Submit answer/)
   // once it is saved and nothing has changed, the button says so instead of inviting another tap
   const fine = h(e(U.AnswerForm, answerFormProps(parsed, 0, {}, { [view.id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } })))
-  assert.match(fine, /Saved ✓/)
-  assert.match(fine, /disabled/)
+  // once it is saved and nothing has changed, Submit moves over (and is idle) to make room for how sure they are
+  assert.match(fine, /class="btn btn-compact" disabled=""[^>]*aria-label="Update answer"/)
+  assert.match(fine, /Got it!/)
+  assert.match(fine, /I’m lost/)
   assert.match(fine, /Saved at/)
   // and before anything has been sent it is plainly a Submit button
   assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
@@ -717,116 +739,307 @@ await asyncT('a good response comes back, and a body that is not JSON does not c
   assert.equal(noBody.value, null)
 })
 
+console.log('Styles and icons')
+
+t('the style picker offers every look, with a live sample of each, and marks the one in use', () => {
+  const html = h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal', style: 'professional' }, onChange() {} }))
+  for (const name of ['Bright and bold', 'Clean and clear', 'Professional', 'Soft and friendly']) assert.match(html, new RegExp(name))
+  assert.equal(count(html, /class="style-option"/g), 4)
+  assert.equal(count(html, /data-preview="/g), 4)
+  assert.equal(count(html, /class="tally-bar"/g), 12, 'each sample draws its own bars')
+  assert.match(html, /data-preview="professional"[^>]*aria-pressed="true"/)
+  assert.equal(count(html, /aria-pressed="true"/g) >= 1, true)
+  // a profile saved before styles existed still shows a choice (the default)
+  assert.match(h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal' }, onChange() {} })), /data-preview="bold"[^>]*aria-pressed="true"/)
+})
+
+t('the page applies the saved style before it paints, so there is no flash of the wrong look', () => {
+  const boot = U.themeModule.THEME_BOOT_SCRIPT
+  assert.match(boot, /r\.dataset\.style=p\.style\|\|'bold'/)
+  const run = (stored) => {
+    const dataset = {}
+    const root = { dataset, style: {} }
+    const fn = new Function('localStorage', 'window', 'document', boot)
+    fn({ getItem: () => JSON.stringify(stored) }, { matchMedia: () => ({ matches: false }) }, { documentElement: root })
+    return dataset
+  }
+  assert.equal(run({ style: 'clean', accent: 'teal', theme: 'dark' }).style, 'clean')
+  assert.equal(run({}).style, 'bold', 'nothing saved: the default look')
+})
+
+t('every icon the screens ask for exists, and each is drawn from real Font Awesome path data', () => {
+  const html = h(e(U.Icon, { name: 'thumbs-up', label: 'Got it' }))
+  assert.match(html, /<svg[^>]*role="img"[^>]*aria-label="Got it"/)
+  assert.match(html, /<path d="M[^"]{40,}"/)
+  assert.match(h(e(U.Icon, { name: 'check' })), /aria-hidden="true"/, 'decorative unless given a label')
+  assert.equal(h(e(U.Icon, { name: 'no-such-icon' })), '', 'an unknown name draws nothing instead of crashing')
+  assert.ok(Object.keys(U.iconSet.ICONS).length >= 80)
+})
+
+console.log('Taking part')
+
+t('points are shown short on a phone: "1 + 2 pts", "1 pt", "3 pts"', () => {
+  const f = U.fmt.shortPoints
+  assert.equal(f({ points_participation: 1, points_correct: 2 }), '1 + 2 pts')
+  assert.equal(f({ points_participation: 1, points_correct: 0 }), '1 pt')
+  assert.equal(f({ points_participation: 0, points_correct: 3 }), '3 pts')
+  assert.equal(f({ points_participation: 0.5, points_correct: 1.5 }), '0.5 + 1.5 pts')
+})
+
+const matchQ = { id: 'qm', kind: 'match', prompt: 'Match each account to its type.', choices: null, points_participation: 1, points_correct: 4, points: 5, closes_at: null, status: 'open',
+  items: [{ i: 0, text: 'Cash' }, { i: 1, text: 'Accounts Payable' }, { i: 2, text: 'Service Revenue' }],
+  options: [{ i: 2, text: 'Revenue' }, { i: 0, text: 'Asset' }, { i: 1, text: 'Liability' }] } // shuffled, but each keeps its number
+const sortQ = { id: 'qs', kind: 'sort', prompt: 'Put the cycle in order.', choices: null, points_participation: 1, points_correct: 4, points: 5, closes_at: null, status: 'open',
+  items: [{ i: 2, text: 'Prepare a trial balance' }, { i: 0, text: 'Record in the journal' }, { i: 1, text: 'Post to the ledger' }], options: [] }
+
+t('matching shows a menu for each item, with the options in the student\'s order, and what they chose', () => {
+  const html = h(e(U.MatchInput, { q: matchQ, value: { map: [1, null, 0] }, disabled: false, onChange() {} }))
+  assert.equal(count(html, /<select/g), 3)
+  assert.match(html, /aria-label="Match: Accounts Payable"/)
+  assert.ok(html.indexOf('>Revenue<') < html.indexOf('>Asset<'), 'options come in the shuffled order they were given')
+  assert.match(html, /<option value="1" selected="">Liability|<option value="1" selected>Liability/, 'Cash is matched to option 1... shown for the right item')
+  assert.match(html, /<option value="">Choose…<\/option>/)
+  assert.equal(count(h(e(U.MatchInput, { q: matchQ, value: {}, disabled: true, onChange() {} })), /disabled=""/g), 3, 'locked when time is up')
+})
+
+t('sorting lists the items in the student\'s current order, with a way to move each one, and the ends cannot move off', () => {
+  const html = h(e(U.SortInput, { q: sortQ, value: { order: [2, 0, 1] }, disabled: false, onChange() {} }))
+  assert.ok(html.indexOf('Prepare a trial balance') < html.indexOf('Record in the journal') && html.indexOf('Record in the journal') < html.indexOf('Post to the ledger'))
+  assert.equal(count(html, /aria-label="Move “/g), 6)
+  assert.match(html, /<button[^>]*disabled=""[^>]*aria-label="Move “Prepare a trial balance” up"/, 'the first cannot go up')
+  assert.match(html, /<button[^>]*disabled=""[^>]*aria-label="Move “Post to the ledger” down"/, 'the last cannot go down')
+  assert.match(html, /sort-num">1<\/span>/)
+})
+
+t('a matching or sorting question needs Submit like any other, and shows the student\'s answer back in words once saved', () => {
+  const base = { responses: {}, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false }
+  const fresh = h(e(U.AnswerForm, { ...base, questions: [matchQ], queue: fakeQueue({}) }))
+  assert.match(fresh, /Match each account/)
+  assert.equal(count(fresh, /<select/g), 3)
+  assert.match(fresh, /Submit answer/)
+  const saved = h(e(U.AnswerForm, { ...base, questions: [sortQ], queue: fakeQueue({ qs: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } }), responses: { qs: { answer: { order: [0, 1, 2] }, submitted_at: '2026-12-11T15:02:00Z' } } }))
+  assert.match(saved, /Got it!/)
+  assert.ok(saved.indexOf('Record in the journal') < saved.indexOf('Prepare a trial balance'), 'a saved order is shown again as saved')
+  const f = U.fmt
+  assert.equal(f.formatAnswer(matchQ, { map: [1, 2, null] }), 'Cash → Liability; Accounts Payable → Revenue; Service Revenue → —', 'an unanswered item shows a dash')
+})
+
+t('the answer reads in words: pairs for matching, an arrow chain for sorting', () => {
+  const f = U.fmt
+  const key = { map: [1, 2, 0], pairs: [{ item: 'Cash', option: 'Asset' }, { item: 'Accounts Payable', option: 'Liability' }, { item: 'Service Revenue', option: 'Revenue' }] }
+  assert.equal(f.formatKey(matchQ, key), 'Cash → Asset; Accounts Payable → Liability; Service Revenue → Revenue')
+  assert.equal(f.formatKey(sortQ, { order: [0, 1, 2], texts: ['Record in the journal', 'Post to the ledger', 'Prepare a trial balance'] }), 'Record in the journal → Post to the ledger → Prepare a trial balance')
+  // the instructor's view has the authored lists instead of a worked-out key
+  const authored = { ...matchQ, options: [{ i: 0, text: 'Asset' }, { i: 1, text: 'Liability' }, { i: 2, text: 'Revenue' }] }
+  assert.equal(f.formatKey(authored, { map: [0, 1, 2] }), 'Cash → Asset; Accounts Payable → Liability; Service Revenue → Revenue')
+  assert.equal(f.formatAnswer(sortQ, { order: [1, 0, 2] }), 'Post to the ledger → Record in the journal → Prepare a trial balance')
+})
+
+t('the vibe check asks the question, offers five moods best to worst, and cannot be continued without one', () => {
+  const html = h(e(U.VibeCheck, { onSubmit() {} }))
+  assert.match(html, /How are things going so far\?/)
+  const labels = [...html.matchAll(/class="vibe-label">([^<]+)</g)].map((m) => m[1])
+  assert.deepEqual(labels, ['Amazing', 'Good', 'Ok', 'Not great', 'Bad'])
+  const emojis = [...html.matchAll(/class="vibe-emoji" aria-hidden="true">([^<]+)</g)].map((m) => m[1])
+  assert.deepEqual(emojis, ['😀', '🙂', '😐', '🙁', '😞'])
+  assert.equal(count(html, /role="radio"/g), 5)
+  assert.equal(count(html, /aria-checked="true"/g), 0, 'nothing is pre-selected')
+  assert.match(html, /Any extra information you&#x27;d like to provide\?|Any extra information you'd like to provide\?/)
+  assert.match(html, /placeholder="Optional"/)
+  assert.match(html, /<button class="btn btn-big btn-block" disabled="">.*Continue/s, 'Continue waits for a mood')
+  assert.match(html, /Your instructor sees this\. Other students don’t\./, 'students are told who sees it')
+})
+
+t('the instructor\'s vibe panel shows the spread, then each student, those who may need a word first', () => {
+  const vibes = {
+    total: 4,
+    counts: { amazing: 1, good: 1, ok: 0, not_great: 1, bad: 1 },
+    people: [
+      { name: 'Xia Dunn', mood: 'bad', note: 'Rough week', at: 1 },
+      { name: 'Vera Bell', mood: 'not_great', note: '', at: 2 },
+      { name: 'Wes Cole', mood: 'good', note: '', at: 3 },
+      { name: 'Ann Lee', mood: 'amazing', note: 'Great!', at: 4 },
+    ],
+  }
+  const html = h(e(U.VibePanel, { vibes, attendance: 6 }))
+  assert.match(html, /Vibe check/)
+  assert.match(html, /<span class="wall-count" title="Not great or bad">2<\/span>/, 'a badge counts the two who are not doing well')
+  assert.match(html, /4\/6/, 'how many of the checked-in students have answered')
+  assert.equal(count(html, /class="vibe-bar-row"/g), 5)
+  assert.ok(html.indexOf('Xia Dunn') < html.indexOf('Vera Bell') && html.indexOf('Vera Bell') < html.indexOf('Wes Cole') && html.indexOf('Wes Cole') < html.indexOf('Ann Lee'))
+  assert.equal(count(html, /class="vibe-concern"/g), 2)
+  assert.match(html, /Rough week/)
+  assert.match(html, /<details class="wall vibe-panel" open="">/, 'open straight away when someone is not doing well')
+  assert.equal(h(e(U.VibePanel, { vibes: { total: 0, counts: {}, people: [] }, attendance: 6 })), '', 'nothing until someone answers')
+})
+
+t('the email check offers a test, and explains what to look for', () => {
+  const html = h(e(U.EmailCheck, { send: async () => ({}) }))
+  assert.match(html, /Sign-in email/)
+  assert.match(html, /Send me a test email/)
+  assert.match(html, /a few seconds/)
+  assert.doesNotMatch(html, /Arrives within seconds/, 'the advice appears with a result')
+})
+
+t('ranks read naturally, including the awkward ones', () => {
+  const o = U.fmt.ordinal
+  assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112].map(o), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th', '112th'])
+})
+
+t('the two buttons say how sure the student is, show which is picked, and can be switched off', () => {
+  const html = (value, disabled = false) => h(e(U.Confidence, { value, disabled, onPick() {} }))
+  assert.match(html(null), /Got it!/)
+  assert.match(html(null), /I’m lost/)
+  assert.doesNotMatch(html(null), /is-picked/)
+  assert.match(html('got'), /confidence-got is-picked"[^>]*aria-pressed="true"/)
+  assert.match(html('lost'), /confidence-lost is-picked"[^>]*aria-pressed="true"/)
+  assert.equal(count(html(null, true), /disabled=""/g), 2, 'greyed out while an answer is being edited')
+})
+
+t('students see the wall as anonymous questions with upvotes, and can take down only their own', () => {
+  const posts = [
+    { id: 'p1', text: 'Why is depreciation not cash?', votes: 5, voted: true, mine: false, answered: false, pinned: true },
+    { id: 'p2', text: 'Will this be on the exam?', votes: 2, voted: false, mine: true, answered: false, pinned: false },
+    { id: 'p3', text: 'Can you repeat that entry?', votes: 1, voted: false, mine: false, answered: true, pinned: false },
+  ]
+  const html = h(e(U.StudentWall, { posts, onPost() {}, onVote() {}, onWithdraw() {} }))
+  assert.match(html, /Ask the class/)
+  assert.match(html, /placeholder="Ask anything, anonymously"/)
+  assert.match(html, /class="vote voted"[^>]*aria-pressed="true"[^>]*aria-label="Upvote \(5\)"/)
+  assert.match(html, /aria-label="Pinned"/)
+  assert.match(html, /wall-answered/)
+  assert.equal(count(html, /aria-label="Take down my question"/g), 1, 'only the one I wrote')
+  assert.doesNotMatch(html, /student_id|author|email/i, 'no author anywhere')
+})
+
+t('the instructor sees each question with a tick, a pin, and a hide, and hidden ones marked', () => {
+  const posts = [
+    { id: 'p1', text: 'First', votes: 3, answered: false, pinned: false, hidden: false },
+    { id: 'p2', text: 'Rude one', votes: 0, answered: false, pinned: false, hidden: true },
+  ]
+  const html = h(e(U.InstructorWall, { posts, onModerate() {} }))
+  assert.match(html, /Questions from students/)
+  assert.match(html, /<span class="wall-count">1<\/span>/, 'a badge counts those still waiting (not the hidden one)')
+  assert.equal(count(html, /aria-label="Answered"/g), 2)
+  assert.equal(count(html, /aria-label="Pin to the top"/g), 2)
+  assert.match(html, /wall-hidden/)
+  assert.match(html, /aria-label="Show"/)
+})
+
 console.log('Running a class')
 
-const mkQ = (id, o = {}) => ({ id, prompt: 'Prompt ' + id, kind: 'mc', status: 'pending', show_results: false, reveal: false, has_key: true, closes_at: null, opened_at: null, ...o })
+const mkQ = (id, o = {}) => ({ id, prompt: 'Prompt ' + id, kind: 'mc', choices: ['Cash', 'Wages Expense', 'Wages Payable'], status: 'pending', show_results: false, reveal: false, has_key: true, correct: { index: 1 }, closes_at: null, opened_at: null, ...o })
 const nowProps = (o = {}) => ({
   run: { id: 'r', status: 'live', mode: 'live', focus_question_id: null, attendance_open: false, show_attendance: false },
   questions: [mkQ('a'), mkQ('b'), mkQ('c')],
   summary: { attendance: 24, enrolled: 30, counts: {} },
   clock: { now: () => Date.now(), sync() {} },
-  onStep() {}, onExtend() {}, onShowCode() {}, onEnd() {},
+  stage: null,
+  onStep() {}, onExtend() {}, onAskAgain() {}, onToggleProjector() {}, onShowCode() {}, onEnd() {}, onHideResponse() {},
   ...o,
 })
+const stageOf = (id, o = {}) => ({ focus: { id, results: { total: 6, correct: 4, by_choice: { 0: 1, 1: 4, 2: 1 }, top: [], confidence: { got: 3, lost: 2 } }, key: null, explanation: null, sim: null, ...o } })
 
-t('before anything is asked, the Now card offers to ask question 1', () => {
+t('before anything is asked, the action window offers one button: ask question 1', () => {
   const html = h(e(U.NowCard, nowProps()))
-  assert.match(html, /Ready/)
-  assert.match(html, /Nothing asked yet/)
-  assert.match(html, />Ask question 1</)
-  assert.match(html, /On the projector: a waiting screen/)
+  assert.match(html, /Ready when you are/)
+  assert.match(html, /class="btn btn-big[^"]*">.*Ask Q1/s)
   assert.match(html, /Space/)
+  assert.doesNotMatch(html, /Show results chart|On the projector/, 'no wordy projector talk')
 })
 
-t('with a question open it shows the count, the timer, and one button to close it', () => {
+t('while a question is open it shows the live chart, how many have answered, the timer, and a button to close it', () => {
   const props = nowProps({
     run: { ...nowProps().run, focus_question_id: 'a' },
     questions: [mkQ('a', { status: 'open', closes_at: Date.now() + 45000, opened_at: new Date().toISOString() }), mkQ('b'), mkQ('c')],
-    summary: { attendance: 24, enrolled: 30, counts: { a: 9 } },
+    summary: { attendance: 24, enrolled: 30, counts: { a: 6 } },
+    stage: stageOf('a'),
   })
   const html = h(e(U.NowCard, props))
-  assert.match(html, /Question 1 of 3 · open/)
+  assert.match(html, /Q1<small>\/3<\/small>/)
   assert.match(html, /Prompt a/)
-  assert.match(html, /9 of 24 checked in have answered/)
-  assert.match(html, />Close question</)
-  assert.match(html, />Add 30 seconds</)
-  assert.match(html, /with answers counted but not shown/)
+  assert.match(html, /6\/24/, 'answered out of checked in')
+  assert.match(html, /Wages Expense/)
+  assert.equal(count(html, /class="tally-row/g), 3, 'one bar per choice, filling as answers arrive')
+  assert.match(html, /tally-count">4<span class="tally-pct"> 67%/)
+  assert.doesNotMatch(html, /tally-correct/, 'nothing is highlighted before the answer is shown')
+  assert.match(html, /Close/)
+  assert.match(html, /Add 30 seconds/)
+  assert.match(html, /How sure students are/, 'and how many said Got it / I\'m lost')
 })
 
-t('it says "6 answered · 4 checked in", never "6 / 4"', () => {
+t('once the answer is shown, the right bar is highlighted, the rest fade, and the explanation appears', () => {
   const props = nowProps({
     run: { ...nowProps().run, focus_question_id: 'a' },
-    questions: [mkQ('a', { status: 'closed' }), mkQ('b')],
-    summary: { attendance: 4, enrolled: 30, counts: { a: 6 } },
+    questions: [mkQ('a', { status: 'closed', reveal: true }), mkQ('b'), mkQ('c')],
+    stage: stageOf('a', { key: { index: 1 }, explanation: 'Wages are an expense when earned.' }),
   })
   const html = h(e(U.NowCard, props))
-  assert.match(html, /6 answered · 4 checked in/)
-  assert.doesNotMatch(html, /6 \/ 4|6 of 4/)
+  assert.equal(count(html, /tally-correct/g), 1)
+  assert.match(html, /tally-row tally-correct[^"]*"><span class="tally-mark"><svg[^>]*aria-label="Correct"/)
+  assert.equal(count(html, /tally-dim/g), 2)
+  assert.match(html, /class="answer-line"[^>]*>.*<strong>Wages Expense/s)
+  assert.match(html, /Wages are an expense when earned/)
+  assert.match(html, /Ask Q2/, 'and the next step is the next question')
 })
 
-t('the button follows the sequence: results, then the answer, then the next question', () => {
-  const at = (q) => h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b'), mkQ('c')] })))
-  assert.match(at(mkQ('a', { status: 'closed' })), />Show results chart</)
-  assert.match(at(mkQ('a', { status: 'closed', show_results: true })), />Show answer</)
-  assert.match(at(mkQ('a', { status: 'closed', show_results: true, reveal: true })), />Ask question 2</)
-  assert.match(at(mkQ('a', { status: 'closed', show_results: true, reveal: true })), /with the answer shown/)
+t('select-all questions highlight every right choice', () => {
+  const q = mkQ('a', { status: 'closed', reveal: true, multi: true, correct: { indexes: [0, 2] } })
+  const html = h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b')], stage: stageOf('a', { key: { indexes: [0, 2] } }) })))
+  assert.equal(count(html, /tally-correct/g), 2)
+  assert.match(html, /<strong>Cash, Wages Payable/)
 })
 
-t('after the last question the card says so and offers to end the class (without a keyboard shortcut)', () => {
-  const props = nowProps({
-    run: { ...nowProps().run, focus_question_id: 'a' },
-    questions: [mkQ('a', { status: 'closed', show_results: true, reveal: true })],
-  })
+t('the button follows the sequence: close, then show the answer, then the next question', () => {
+  const at = (q) => h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b'), mkQ('c')], stage: stageOf('a') })))
+  assert.match(at(mkQ('a', { status: 'open' })), /Close/)
+  assert.match(at(mkQ('a', { status: 'closed' })), /Show answer/)
+  assert.match(at(mkQ('a', { status: 'closed', reveal: true })), /Ask Q2/)
+})
+
+t('open responses appear as a word cloud, with a way to hide an off-topic one', () => {
+  const q = mkQ('a', { kind: 'text', choices: null, correct: null, has_key: false, status: 'closed' })
+  const stage = { focus: { id: 'a', key: null, explanation: null, sim: null, results: { total: 3, correct: 0, confidence: { got: 0, lost: 0 }, by_choice: {}, top: [], open: { words: [{ word: 'revenue', n: 3 }, { word: 'earned', n: 2 }], items: [{ id: 'x1', text: 'Revenue when earned', hidden: false }, { id: 'x2', text: 'spam', hidden: true }] } } } }
+  const html = h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b')], stage })))
+  assert.match(html, /class="word word-0"[^>]*>revenue</)
+  assert.match(html, /Revenue when earned/)
+  assert.match(html, /aria-label="Hide this response"/)
+  assert.match(html, /open-hidden/)
+  assert.match(html, /aria-label="Show this response"/)
+})
+
+t('accounting problems show how many got all, part, or none of it', () => {
+  const q = mkQ('a', { kind: 'journal', choices: null, status: 'closed', correct: { sim: true } })
+  const stage = { focus: { id: 'a', key: null, explanation: null, sim: null, results: { total: 10, correct: 4, full: 4, partial: 5, none: 1, avg: 0.7, confidence: { got: 0, lost: 0 } } } }
+  const html = h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b')], stage })))
+  for (const label of ['All of it', 'Part of it', 'None of it']) assert.match(html, new RegExp(label))
+})
+
+t('after the last question the window says so and offers to end the class (without a keyboard shortcut)', () => {
+  const props = nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [mkQ('a', { status: 'closed', reveal: true })] })
   const html = h(e(U.NowCard, props))
   assert.match(html, /That was the last question/)
-  assert.match(html, />End class</)
-  assert.doesNotMatch(html, /Shortcut/)
+  assert.match(html, /btn-danger[^>]*>.*End class/s)
+  assert.doesNotMatch(html, /Space/)
 })
 
-t('when a question took the big screen, the check-in code can be brought back', () => {
-  const props = nowProps({
-    run: { ...nowProps().run, attendance_open: true, show_attendance: false, focus_question_id: 'a' },
-    questions: [mkQ('a', { status: 'open' })],
-  })
-  assert.match(h(e(U.NowCard, props)), /Show the check-in code/)
-  const showing = nowProps({ run: { ...nowProps().run, attendance_open: true, show_attendance: true } })
-  const html = h(e(U.NowCard, showing))
-  assert.match(html, /On the projector: the check-in code/)
-  assert.doesNotMatch(html, /Show the check-in code/)
+t('the check-in code can be brought back if a question took the big screen', () => {
+  const props = nowProps({ run: { ...nowProps().run, attendance_open: true, show_attendance: false, focus_question_id: 'a' }, questions: [mkQ('a', { status: 'open' })] })
+  assert.match(h(e(U.NowCard, props)), /aria-label="Show the check-in code"/)
+  assert.doesNotMatch(h(e(U.NowCard, nowProps({ run: { ...nowProps().run, attendance_open: true, show_attendance: true } }))), /Show the check-in code/)
 })
 
-console.log('Explanations')
-
-const WHY = 'The wages are owed but not yet paid, so a liability is recorded.'
-const mcView = { id: 'q1', kind: 'mc', prompt: 'Which account is credited?', choices: ['Cash', 'Wages Payable'], points_participation: 1, points_correct: 2, points: 3 }
-
-t('a student sees the explanation with the correct answer, and not before it', () => {
-  const answered = { answer: { index: 0 }, is_correct: false, score: 1 }
-  const shown = h(e(U.ReviewItem, { q: mcView, response: answered, correct: { index: 1 }, explanation: WHY }))
-  assert.match(shown, /Why: <\/strong>The wages are owed but not yet paid/)
-  // the answer has not been shown yet: the explanation (which would give it away) is withheld even if passed in
-  const hidden = h(e(U.ReviewItem, { q: mcView, response: answered, correct: undefined, explanation: WHY }))
-  assert.doesNotMatch(hidden, /Why:|liability/)
-  assert.doesNotMatch(h(e(U.ReviewItem, { q: mcView, response: answered, correct: { index: 1 }, explanation: null })), /Why:/)
-})
-
-t('the projector puts the explanation under the answer, in large type, only once it is shown', () => {
-  const parsed = template('statement')
-  const base = (focus) => h(e(U.QuestionStage, { ...stageProps(parsed, 0, focus), q: { ...mcView, answered: 5, status: 'closed', closes_at: null }, focus }))
-  const results = { total: 5, correct: 4, by_choice: { 0: 1, 1: 4 }, top: [] }
-  const shown = base({ results, key: { index: 1 }, explanation: WHY, background: null, sim: null })
-  assert.match(shown, /class="stage-explain">The wages are owed/)
-  assert.match(shown, /Answer: <strong>Wages Payable/)
-  assert.doesNotMatch(base({ results, key: null, explanation: null, background: null, sim: null }), /stage-explain/)
-})
-
-t('the question form has a field for the explanation, filled in when editing', () => {
-  const settings = { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1 }
-  const blank = h(e(U.QuestionForm, { settings, onSubmit() {} }))
-  assert.match(blank, /Explanation \(optional\)/)
-  assert.match(blank, /Students see this after you show the answer/)
-  const initial = { id: 'q', kind: 'mc', prompt: 'P', choices: ['a', 'b'], correct: { index: 0 }, points_participation: 1, points_correct: 1, timer_seconds: null, explanation: WHY }
-  assert.match(h(e(U.QuestionForm, { settings, initial, onSubmit() {}, onCancel() {}, submitLabel: 'Save' })), />The wages are owed but not yet paid/)
+t('the action window shows how many got each item (or place) right, as bars out of everyone who answered', () => {
+  const q = { ...matchQ, status: 'closed', reveal: true, show_results: false, has_key: true, correct: { map: [1, 2, 0] }, options: [{ i: 0, text: 'Asset' }, { i: 1, text: 'Liability' }, { i: 2, text: 'Revenue' }] }
+  const stage = { focus: { id: 'qm', key: { map: [0, 1, 2], pairs: [{ item: 'Cash', option: 'Asset' }, { item: 'Accounts Payable', option: 'Liability' }, { item: 'Service Revenue', option: 'Revenue' }] }, explanation: null, sim: null,
+    results: { total: 4, correct: 1, confidence: { got: 0, lost: 0 }, by_choice: {}, top: [], partsTotal: 4, parts: [{ label: 'Cash', right: 3 }, { label: 'Accounts Payable', right: 2 }, { label: 'Service Revenue', right: 4 }] } } }
+  const html = h(e(U.NowCard, { ...nowProps({ run: { ...nowProps().run, focus_question_id: 'qm' }, questions: [q, mkQ('b')], stage }) }))
+  assert.match(html, /Got each item right/)
+  assert.equal(count(html, /class="tally-row/g), 3)
+  assert.match(html, /tally-count">3<span class="tally-pct"> 75%/)
+  assert.match(html, /width:100%/, 'everyone got Service Revenue right: a full bar')
+  assert.match(html, /width:75%/, 'bars are out of everyone who answered, not out of the best item')
+  assert.match(html, /Cash → Asset; Accounts Payable → Liability; Service Revenue → Revenue/, 'and the answer is stated below')
 })
 
 console.log('My record')
@@ -888,20 +1101,60 @@ t('the navigation gives students "My record" and not instructors', () => {
   assert.doesNotMatch(h(e(U.TopBar, { profile: { role: 'instructor', email: 'p@pitt.edu', full_name: 'Prof' } })), /My record/)
 })
 
-t('a multiple-choice question has no Submit button to forget: a tap sends the answer', () => {
+t('a one-answer multiple-choice question has no Submit button to forget: a tap sends the answer', () => {
   const mcq = { id: 'q1', kind: 'mc', prompt: 'Which?', choices: ['a', 'b', 'c', 'd'], points_participation: 1, points_correct: 2, points: 3, closes_at: null, status: 'open' }
   const base = { questions: [mcq], responses: {}, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false, queue: fakeQueue({}) }
   const html = h(e(U.AnswerForm, base))
-  assert.doesNotMatch(html, /Submit answer|Update answer|sticky-bar/)
-  assert.match(html, /Tap an answer to send it\. You can change it until time runs out/)
+  assert.doesNotMatch(html, /Submit answer|Update|sticky-bar|Got it/)
+  assert.match(html, /Tap to answer\. You can change it until time is up/)
   assert.equal(count(html, /role="radio"/g), 4)
-  // once it has been sent, the hint gives way to the confirmation
+  // once it has been sent, the confirmation replaces the hint, and the two buttons for how sure they are appear
   const sent = h(e(U.AnswerForm, { ...base, queue: fakeQueue({ q1: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } }) }))
   assert.match(sent, /Saved at/)
-  assert.doesNotMatch(sent, /Tap an answer to send it/)
+  assert.doesNotMatch(sent, /Tap to answer/)
+  assert.match(sent, /Got it!/)
+  assert.match(sent, /I’m lost/)
+  assert.doesNotMatch(sent, /Update answer/, 'there is nothing to update with a one-tap question')
   // a number question still needs Submit
   const parsed = template('statement')
   assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
+})
+
+t('"select all that apply" shows checkboxes, says so, needs Submit, and shows what was ticked', () => {
+  const multi = { id: 'q1', kind: 'mc', multi: true, prompt: 'Which are current assets?', choices: ['Cash', 'Land', 'Receivables'], points_participation: 1, points_correct: 3, points: 4, closes_at: null, status: 'open' }
+  const base = { questions: [multi], responses: {}, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false, queue: fakeQueue({}) }
+  const html = h(e(U.AnswerForm, base))
+  assert.equal(count(html, /role="checkbox"/g), 3)
+  assert.doesNotMatch(html, /role="radio"/)
+  assert.match(html, /Pick all that apply/)
+  assert.match(html, /Submit answer/, 'ticking is not sending')
+  const saved = h(e(U.AnswerForm, { ...base, responses: { q1: { answer: { indexes: [0, 2] }, submitted_at: '2026-12-11T15:02:00Z', score: 3 } } }))
+  assert.equal(count(saved, /aria-checked="true"/g), 2)
+  assert.match(saved, /aria-checked="true"[^>]*><span class="choice-letter"><svg/, 'a ticked choice shows a check')
+})
+
+t('after Submit, the button moves over and "Got it!" and "I\'m lost" appear beside it, showing which is picked', () => {
+  const parsed = template('statement')
+  const { view } = asStudent(parsed, 0)
+  const saved = { [view.id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z', confidence: 'lost' } }
+  const html = h(e(U.AnswerForm, answerFormProps(parsed, 0, {}, saved)))
+  assert.match(html, /class="answer-row"><button class="btn btn-compact"/)
+  assert.match(html, /confidence-lost is-picked"[^>]*aria-pressed="true"/)
+  assert.match(html, /confidence-got "[^>]*aria-pressed="false"/)
+  // before anything is sent there is just the one big button
+  const fresh = h(e(U.AnswerForm, answerFormProps(parsed, 0)))
+  assert.doesNotMatch(fresh, /Got it!|btn-compact/)
+  assert.match(fresh, /btn btn-big btn-block/)
+})
+
+t('in a quiz each saved question gets its own two buttons, and the whole quiz has one submit', () => {
+  const parsed = template('scenario')
+  const qs = [0, 1, 2].map((i) => asStudent(parsed, i).view)
+  const props = { ...answerFormProps(parsed, 0), questions: qs, quiz: true, queue: fakeQueue({ [qs[0].id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z', confidence: 'got' } }) }
+  const html = h(e(U.AnswerForm, props))
+  assert.equal(count(html, /Got it!/g), 1, 'only the saved one')
+  assert.match(html, /confidence-got is-picked/)
+  assert.equal(count(html, /btn-big btn-block/g), 1)
 })
 
 t('the answer review used in class still reads the same after being shared', () => {

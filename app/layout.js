@@ -1,5 +1,5 @@
 import './globals.css'
-import { IBM_Plex_Sans, IBM_Plex_Serif, IBM_Plex_Mono } from 'next/font/google'
+import { Bricolage_Grotesque, IBM_Plex_Sans, IBM_Plex_Serif, IBM_Plex_Mono } from 'next/font/google'
 import RegisterSW from '@/components/RegisterSW'
 import ThemeSync from '@/components/ThemeSync'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme'
@@ -14,6 +14,12 @@ const serif = IBM_Plex_Serif({
   subsets: ['latin'],
   weight: ['600'],
   variable: '--font-serif',
+  display: 'swap',
+})
+// the big, characterful headline face
+const display = Bricolage_Grotesque({
+  subsets: ['latin'],
+  variable: '--font-display',
   display: 'swap',
 })
 const mono = IBM_Plex_Mono({
@@ -38,7 +44,7 @@ export const viewport = {
   colorScheme: 'light dark',
   // the browser bar takes on the app's color, in both light and dark mode
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+    { media: '(prefers-color-scheme: light)', color: '#f7f6f2' },
     { media: '(prefers-color-scheme: dark)', color: '#070c1a' },
   ],
 }
@@ -50,7 +56,7 @@ export default function RootLayout({ children }) {
       data-theme="light"
       data-accent="royal"
       suppressHydrationWarning
-      className={`${sans.variable} ${serif.variable} ${mono.variable}`}
+      className={`${display.variable} ${sans.variable} ${serif.variable} ${mono.variable}`}
     >
       <head>
         {/* Sets light/dark and the accent color before the page paints, so there's no flash. */}
