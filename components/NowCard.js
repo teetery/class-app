@@ -2,6 +2,7 @@
 
 import Countdown from '@/components/Countdown'
 import Icon from '@/components/Icon'
+import Prompt from '@/components/Prompt'
 import ResultsChart from '@/components/ResultsChart'
 import SimKey from '@/components/sim/SimKey'
 import { focusOf, nextStep, projectorShows } from '@/lib/classFlow'
@@ -73,7 +74,7 @@ export default function NowCard({ run, questions, summary, clock, stage, onStep,
             )}
           </header>
 
-          <p className="now-title">{title}</p>
+          <Prompt text={title} image={current?.image} className="now-title" />
 
           {current && <Solution q={current} focus={focus} shown={shown} />}
           {focus?.explanation && (

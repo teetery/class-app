@@ -1,6 +1,7 @@
 'use client'
 
 import Confetti from '@/components/Confetti'
+import Prompt from '@/components/Prompt'
 import SimKey from '@/components/sim/SimKey'
 import SimReview from '@/components/sim/SimReview'
 import { formatAnswer, formatKey, formatNumber, isSim } from '@/lib/format'
@@ -25,7 +26,7 @@ export default function ReviewItem({ q, response, correct, review, explanation, 
   return (
     <li className={`review-item ${fresh ? 'is-fresh' : ''} ${latest ? 'is-latest' : ''}`}>
       {latest && <span className="chip chip-new">Just shown</span>}
-      <p className="review-prompt">{q.prompt}</p>
+      <Prompt text={q.prompt} image={q.image} className="review-prompt" />
       {isSim(q) ? (
         <div style={{ gridColumn: '1 / -1' }}>
           {revealed && response ? (

@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import SimPreview from '@/components/SimPreview'
 import { parseQuestionText } from '@/lib/questionText'
+import CopyButton from '@/components/CopyButton'
+import StemTools from '@/components/StemTools'
+import { TABLE_SKELETON, insertIntoQuestion } from '@/lib/promptBlocks'
+import { QUESTION_TEMPLATE } from '@/lib/courseText'
 import { TEMPLATES } from '@/lib/simTemplates'
 
 const EXAMPLE = `1. Which account is debited when wages are accrued?
@@ -49,6 +53,8 @@ function Preview({ result, empty }) {
 // to paste a new list and have the questions created for you.
 export default function QuestionTextEditor({ sessionId, settings, onChanged, focusId }) {
   const editorRef = useRef(null)
+  const pasteRef = useRef(null)
+  const [stemTip, setStemTip] = useState('')
   const [saved, setSaved] = useState(null)
   const [text, setText] = useState('')
   const [paste, setPaste] = useState('')
@@ -140,6 +146,7 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
           </p>
         </div>
         <div className="template-chips">
+          <CopyButton text={QUESTION_TEMPLATE} label="Copy the template (every question type)" />
           <span className="muted small">Insert an accounting problem:</span>
           {TEMPLATES.map((t) => (
             <button
@@ -159,6 +166,7 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
             </button>
           ))}
         </div>
+        <StemBar boxRef={editorRef} value={text} setValue={setText} tip={stemTip} setTip={setStemTip} />
         <textarea
           ref={editorRef}
           className="textarea editor"
@@ -192,7 +200,8 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
         </div>
         {!hasQuestions && (
           <div className="template-chips">
-            <span className="muted small">Insert an accounting problem:</span>
+            <CopyButton text={QUESTION_TEMPLATE} label="Copy the template (every question type)" />
+          <span className="muted small">Insert an accounting problem:</span>
             {TEMPLATES.map((t) => (
               <button key={t.id} type="button" className="btn btn-secondary btn-small" title={t.blurb} onClick={() => setPaste((cur) => (cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' : '') + t.text)}>
                 {t.name}
@@ -200,7 +209,9 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
             ))}
           </div>
         )}
+        <StemBar boxRef={pasteRef} value={paste} setValue={setPaste} tip={stemTip} setTip={setStemTip} />
         <textarea
+          ref={pasteRef}
           className="textarea editor"
           style={{ minHeight: hasQuestions ? 180 : 280 }}
           aria-label="Questions to import"
@@ -267,6 +278,27 @@ export default function QuestionTextEditor({ sessionId, settings, onChanged, foc
           </p>
         </div>
       </details>
+    </div>
+  )
+}
+
+// "Add table" and "Add image" for whichever text box this sits above: they go into the question the cursor is in.
+function StemBar({ boxRef, value, setValue, tip, setTip }) {
+  const put = (lines) => {
+    const ta = boxRef.current
+    const r = insertIntoQuestion(value, ta ? ta.selectionStart : value.length, lines)
+    if (!r) return setTip('Click inside a question first (anywhere in it), then add the table or picture.')
+    setTip('')
+    setValue(r.text)
+    setTimeout(() => {
+      ta?.focus()
+      ta?.setSelectionRange(r.cursor, r.cursor)
+    }, 0)
+  }
+  return (
+    <div className="stem-bar">
+      <StemTools onTable={() => put(TABLE_SKELETON)} onImage={(id) => put([`image: ${id}`])} />
+      {tip && <span className="muted small" role="status">{tip}</span>}
     </div>
   )
 }

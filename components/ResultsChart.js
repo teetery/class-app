@@ -65,10 +65,13 @@ export default function ResultsChart({ q, results, keyData, onHide, columns = fa
             <div key={r.key} className={`vbar vbar-${problem ? r.key : i} ${r.right ? 'vbar-correct' : ''} ${revealed && !r.right ? 'vbar-dim' : ''}`} style={{ '--h': `${max ? Math.max((r.n / max) * 100, r.n ? 4 : 0) : 0}%`, '--i': i }}>
               <span className="vbar-track">
                 <span className="vbar-fill">
-                  <span className="vbar-count">{r.n}</span>
+                  <span className="vbar-count">
+                    {r.right && <Icon name="check" label="Correct" />}
+                    {r.n}
+                  </span>
                 </span>
               </span>
-              {(r.right || r.mark) && <span className="vbar-mark">{r.right ? <Icon name="check" label="Correct" /> : r.mark}</span>}
+              {r.mark && <span className="vbar-mark">{r.mark}</span>}
               {problem && <span className="vbar-label">{r.label}</span>}
             </div>
           ))}

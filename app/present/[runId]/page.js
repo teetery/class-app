@@ -10,6 +10,7 @@ import SimProblem from '@/components/sim/SimProblem'
 import { api } from '@/lib/api'
 import { nextStep, projectorShows, stepRequest } from '@/lib/classFlow'
 import { KIND_LABELS, formatKey, formatNumber, isSim, matchesKey, percent, pointsLabel } from '@/lib/format'
+import Prompt from '@/components/Prompt'
 import { ReactionLayer } from '@/components/Reactions'
 import { useLive } from '@/lib/useLive'
 import { useNextStepKeys } from '@/lib/useNextStepKeys'
@@ -346,7 +347,7 @@ function QuestionStage({ q, index, total, focus, clock, denominator, denomLabel 
               <p className="scenario-text">{focus.background}</p>
             </section>
           )}
-          <h1 className="stage-prompt">{q.prompt}</h1>
+          <Prompt text={q.prompt} image={q.image} as="h1" className="stage-prompt" />
         </div>
 
         {sim && focus.sim && (

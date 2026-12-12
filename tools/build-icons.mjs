@@ -20,7 +20,7 @@ trophy ranking-star arrows-up-down link shuffle cloud ellipsis pen trash thumbta
 right-from-bracket user book palette sliders rotate-right chevron-down chevron-up square-check circle-dot font hashtag table-list
 calculator hand-point-up face-smile face-meh moon sun circle-half-stroke ban users chalkboard-user layer-group repeat
 arrow-rotate-left bars magnifying-glass angle-right angle-left caret-up medal flag circle-exclamation hands-clapping life-ring
-signal wifi lock shield-halved key heart download file-export triangle-exclamation grip-vertical sort
+signal wifi lock lock-open shield-halved key heart download file-export triangle-exclamation grip-vertical sort folder folder-open chevron-right user-graduate copy eraser image
 `.trim().split(/\s+/)
 
 const out = {}

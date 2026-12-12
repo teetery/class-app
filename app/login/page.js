@@ -148,21 +148,21 @@ export default function LoginPage() {
             {busy ? 'Sending…' : 'Email me a code'}
           </button>
           <button type="button" className="btn btn-quiet btn-block" onClick={() => { setStep('class'); setError(''); setCode('') }}>
-            I have the class code
+            I have a code from my instructor
           </button>
         </form>
       ) : step === 'class' ? (
         <form className="card stack" onSubmit={handleClassCode}>
           <div>
-            <h2 className="card-title">Join with the class code</h2>
-            <p className="muted">Your instructor will share a 6-digit code. It signs you in on this device, no email needed.</p>
+            <h2 className="card-title">Sign in with a code from your instructor</h2>
+            <p className="muted">Use the 6-digit class code from the first day, or the one-time code your instructor gave you if you’re locked out. No email needed.</p>
           </div>
           <div className="field">
             <label htmlFor="email2">Pitt email</label>
             <input id="email2" className="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" placeholder={`username@${EMAIL_DOMAIN}`} value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <div className="field">
-            <label htmlFor="classcode">Class code</label>
+            <label htmlFor="classcode">Code</label>
             <input id="classcode" className="input input-code" inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
           </div>
           {error && <p className="error" role="alert">{error}</p>}

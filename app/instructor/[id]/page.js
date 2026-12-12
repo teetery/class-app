@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import TopBar from '@/components/TopBar'
+import { promptSummary } from '@/lib/promptBlocks'
 import QuestionForm from '@/components/QuestionForm'
 import QuestionTextEditor from '@/components/QuestionTextEditor'
 import { api } from '@/lib/api'
@@ -258,7 +259,7 @@ export default function SessionEditor() {
                       <li key={q.id} className="qrow">
                         <div className="qrow-head">
                           <span className="qrow-num">Q{i + 1}</span>
-                          <p className="qrow-prompt">{examplePrompt(q, scenarios)}</p>
+                          <p className="qrow-prompt">{promptSummary(examplePrompt(q, scenarios))}{q.image ? ' [picture]' : ''}</p>
                         </div>
                         <p className="muted small qrow-meta">
                           {q.scenario_id && <><span className="chip chip-pending">{scenarios.find((s) => s.id === q.scenario_id)?.title}</span>{' '}</>}

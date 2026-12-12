@@ -55,6 +55,9 @@ export { default as SaveStatus } from '@/components/SaveStatus'
 export { default as NowCard } from '@/components/NowCard'
 export { StudentWall, InstructorWall } from '@/components/Wall'
 export { default as Confidence } from '@/components/Confidence'
+export * as pb from '@/lib/promptBlocks'
+export { default as Prompt } from '@/components/Prompt'
+export { matchAccounts } from '@/components/sim/AccountSelect'
 export { default as EmailCheck } from '@/components/EmailCheck'
 export { default as VibeCheck } from '@/components/VibeCheck'
 export { default as VibePanel } from '@/components/VibePanel'
@@ -250,25 +253,38 @@ function asStudent(parsed, i, student = 'student-1') {
 }
 const chartFor = (parsed) => U.accounts.groupChart(U.accounts.buildChart('', parsed.questions.flatMap((q) => E.specAccountNames(q.kind, q.spec))))
 
-t('a journal entry form: account choices grouped by type, a debit and a credit box per line', () => {
+t('a journal entry form: a search box for the account, and a debit and a credit box per line', () => {
   const parsed = template('adjusting')
   const { view } = asStudent(parsed, 0)
   const html = h(e(U.JournalForm, { sim: view.sim, chart: chartFor(parsed), draft: C.emptyDraft('journal', view.sim), onChange() {}, disabled: false }))
   assert.equal(count(html, /<fieldset class="je"/g), 3, 'three adjusting entries')
   assert.match(html, /<legend>\(a\) Supplies used<\/legend>/)
-  assert.match(html, /<optgroup label="Assets">/)
-  assert.match(html, /<option value="Accumulated Depreciation">/)
+  assert.equal(count(html, /role="combobox"/g), 3 * 2, '3 entries x 2 lines, each with a search box for the account')
+  assert.match(html, /placeholder="Type to find an account…"/)
   assert.equal(count(html, /placeholder="0"/g), 3 * 2 * 2, '3 entries x 2 lines x (debit + credit)')
   assert.equal(count(html, /Add a line/g), 3)
-  assert.equal(html.includes('Wages Expense</option>') && !html.includes('{'), true)
+  assert.doesNotMatch(html, /<select/, 'no dropdown any more')
+})
+
+t('typing narrows the accounts: names that start with it come first, then names that contain it', () => {
+  const opts = ['Cash', 'Accounts Receivable', 'Accounts Payable', 'Wages Payable', 'Wages Expense', 'Prepaid Rent'].map((name) => ({ name, type: '' }))
+  const find = (q) => U.matchAccounts(opts, q).map((o) => o.name)
+  assert.deepEqual(find('rec'), ['Accounts Receivable'])
+  assert.deepEqual(find('wage'), ['Wages Payable', 'Wages Expense'])
+  assert.deepEqual(find('pay'), ['Accounts Payable', 'Wages Payable'])
+  assert.deepEqual(find('P'), ['Prepaid Rent', 'Accounts Payable', 'Wages Payable', 'Wages Expense'], 'starts with P first, then a word starting with P, then P anywhere')
+  assert.deepEqual(find('  CASH '), ['Cash'], 'ignores case and spaces')
+  assert.deepEqual(find('zzz'), [])
+  assert.equal(find('').length, 6, 'nothing typed: the whole list')
 })
 
 t('a journal problem can limit the account list', () => {
   const sim = { entries: [{ label: '' }], accounts: ['Cash', 'Sales Revenue'] }
   const html = h(e(U.JournalForm, { sim, chart: [], draft: C.emptyDraft('journal', sim), onChange() {}, disabled: false }))
-  assert.equal(count(html, /<option value="[^"]+">/g), 4, 'two lines, each offering just the two accounts')
-  assert.doesNotMatch(html, /Wages|optgroup/)
+  assert.equal(count(html, /role="combobox"/g), 2, 'two lines, each with a search box')
+  assert.doesNotMatch(html, /<select/)
 })
+
 
 t('T-accounts: the transactions are shown, each account is drawn with its beginning balance and an ending-balance box', () => {
   const parsed = template('taccount')
@@ -742,12 +758,14 @@ await asyncT('a good response comes back, and a body that is not JSON does not c
 console.log('Styles and icons')
 
 t('the style picker offers every look, with a live sample of each, and marks the one in use', () => {
-  const html = h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal', style: 'professional' }, onChange() {} }))
-  for (const name of ['Bright and bold', 'Clean and clear', 'Professional', 'Soft and friendly']) assert.match(html, new RegExp(name))
+  const html = h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal', style: 'hoot' }, onChange() {} }))
+  for (const name of ['Bright and bold', 'All around', 'Hoot', 'Trix']) assert.match(html, new RegExp(name))
   assert.equal(count(html, /class="style-option"/g), 4)
   assert.equal(count(html, /data-preview="/g), 4)
   assert.equal(count(html, /class="tally-bar"/g), 12, 'each sample draws its own bars')
-  assert.match(html, /data-preview="professional"[^>]*aria-pressed="true"/)
+  assert.match(html, /data-preview="hoot"[^>]*aria-pressed="true"/)
+  assert.match(html, /<fieldset[^>]*disabled=""[^>]*><legend>Accent color/, 'accent colors belong to Bright and bold only')
+  assert.match(h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal', style: 'bold' }, onChange() {} })), /<fieldset class="fieldset"><legend>Accent color/)
   assert.equal(count(html, /aria-pressed="true"/g) >= 1, true)
   // a profile saved before styles existed still shows a choice (the default)
   assert.match(h(e(U.Appearance, { profile: { theme: 'auto', accent: 'royal' }, onChange() {} })), /data-preview="bold"[^>]*aria-pressed="true"/)
@@ -763,7 +781,7 @@ t('the page applies the saved style before it paints, so there is no flash of th
     fn({ getItem: () => JSON.stringify(stored) }, { matchMedia: () => ({ matches: false }) }, { documentElement: root })
     return dataset
   }
-  assert.equal(run({ style: 'clean', accent: 'teal', theme: 'dark' }).style, 'clean')
+  assert.equal(run({ style: 'trix', accent: 'teal', theme: 'dark' }).style, 'trix')
   assert.equal(run({}).style, 'bold', 'nothing saved: the default look')
 })
 
@@ -879,6 +897,43 @@ t('the email check offers a test, and explains what to look for', () => {
   assert.match(html, /Send me a test email/)
   assert.match(html, /a few seconds/)
   assert.doesNotMatch(html, /Arrives within seconds/, 'the advice appears with a result')
+})
+
+t('a table in a question stem: header and alignment from the dashes, numbers line up to the right, a plain sentence stays a sentence', () => {
+  const stem = 'Use the data.\n| Account | Debit | Credit |\n|---|---:|:-:|\n| Cash | 4,000 | |\n| Payable | | 3,500 |\nThen answer.'
+  const blocks = U.pb.promptBlocks(stem)
+  assert.deepEqual(blocks.map((b) => b.type), ['p', 'table', 'p'])
+  const t = blocks[1]
+  assert.deepEqual(t.header, ['Account', 'Debit', 'Credit'])
+  assert.deepEqual(t.align, ['left', 'right', 'center'])
+  assert.deepEqual(t.rows, [['Cash', '4,000', ''], ['Payable', '', '3,500']])
+  // without a dashes line every row is data, and a column of figures still lines up on the right
+  const bare = U.pb.promptBlocks('| Rent | $1,200 |\n| Wages | $3,400 |')[0]
+  assert.equal(bare.header, null)
+  assert.deepEqual(bare.align, ['left', 'right'])
+  // a sentence that merely contains a pipe is just text
+  assert.deepEqual(U.pb.promptBlocks('Use A | B as the rule').map((b) => b.type), ['p'])
+  assert.equal(U.pb.promptSummary(stem), 'Use the data. Then answer. [table]')
+})
+
+t('a stem renders as before when plain, and with a real table and the picture when it has them', () => {
+  const plain = h(e(U.Prompt, { text: 'Which?', className: 'q-prompt' }))
+  assert.equal(plain, '<p class="q-prompt">Which?</p>', 'unchanged for an ordinary question')
+  const rich = h(e(U.Prompt, { text: 'Look:\n| A | B |\n|---|---:|\n| x | 10 |', image: 'abc123', className: 'q-prompt' }))
+  assert.match(rich, /<p class="q-prompt">Look:<\/p>/)
+  assert.match(rich, /<table class="q-table"><thead><tr><th scope="col" style="text-align:left">A<\/th><th scope="col" style="text-align:right">B<\/th>/)
+  assert.match(rich, /<td style="text-align:right">10<\/td>/)
+  assert.match(rich, /<img src="\/api\/images\/abc123"/)
+  assert.doesNotMatch(rich, /\|---/, 'no raw pipes left over')
+})
+
+t('adding a table or picture goes just under the first line of the question the cursor is in', () => {
+  const text = '1. First?\nA. Yes *\nB. No\n\n2. Second?\nA. Yes *\nB. No'
+  const inSecondChoices = text.indexOf('B. No', 20)
+  const r = U.pb.insertIntoQuestion(text, inSecondChoices, ['image: abc'])
+  assert.equal(r.text, '1. First?\nA. Yes *\nB. No\n\n2. Second?\nimage: abc\nA. Yes *\nB. No', 'not between the choices')
+  assert.equal(U.pb.insertIntoQuestion(text, 0, ['x']).text.split('\n')[1], 'x')
+  assert.equal(U.pb.insertIntoQuestion('just words', 3, ['x']), null, 'no question to put it in')
 })
 
 t('ranks read naturally, including the awkward ones', () => {

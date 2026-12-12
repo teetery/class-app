@@ -1,5 +1,5 @@
 import './globals.css'
-import { Bricolage_Grotesque, IBM_Plex_Sans, IBM_Plex_Serif, IBM_Plex_Mono } from 'next/font/google'
+import { Bricolage_Grotesque, IBM_Plex_Sans, IBM_Plex_Serif, IBM_Plex_Mono, Montserrat, Nunito_Sans } from 'next/font/google'
 import RegisterSW from '@/components/RegisterSW'
 import ThemeSync from '@/components/ThemeSync'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme'
@@ -16,6 +16,10 @@ const serif = IBM_Plex_Serif({
   variable: '--font-serif',
   display: 'swap',
 })
+// the typefaces of the other looks: a heavy geometric one for "Hoot" and a friendly rounded one for "All around"
+const hootFont = Montserrat({ subsets: ['latin'], variable: '--font-hoot', display: 'swap' })
+const aroundFont = Nunito_Sans({ subsets: ['latin'], variable: '--font-around', display: 'swap' })
+
 // the big, characterful headline face
 const display = Bricolage_Grotesque({
   subsets: ['latin'],
@@ -56,7 +60,7 @@ export default function RootLayout({ children }) {
       data-theme="light"
       data-accent="royal"
       suppressHydrationWarning
-      className={`${display.variable} ${sans.variable} ${serif.variable} ${mono.variable}`}
+      className={`${hootFont.variable} ${aroundFont.variable} ${display.variable} ${sans.variable} ${serif.variable} ${mono.variable}`}
     >
       <head>
         {/* Sets light/dark and the accent color before the page paints, so there's no flash. */}

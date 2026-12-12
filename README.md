@@ -167,9 +167,9 @@ For **matching**, each `match: item | option` line is a pair; an option can be u
 
 **Private rank.** Each student sees "3rd of 28 · 12 pts" on their own phone only. It counts only questions whose answers you've shown (so it can't reveal who got what right early), waits until at least one right-or-wrong answer has been shown and three students have answered, and is never sent to anyone else. Turn it off in Instructor settings.
 
-**Styles.** In Settings, each person picks *Bright and bold*, *Clean and clear*, *Professional*, or *Soft and friendly*, with live samples. Each changes buttons, cards, type, and how the bar charts are drawn, on top of light/dark and the accent color. It follows the person to another device.
+**Styles.** In Settings, each person picks a look, with a live sample of each: **Bright and bold** (big rounded cards, vivid answer colors, lime highlights; the only one that uses the accent color), **All around** (clean slides, one-color bars, simple rounded buttons, a white projector), **Hoot** (a game show: purple, big red/blue/gold/green answer tiles with a triangle, diamond, circle and square, buttons with a solid bottom edge, a purple projector) and **Trix** (survey-tool calm: cobalt, teal and violet, square corners, tidy rows with round markers, underlined tabs, a light projector). Each works in light and dark, and follows the person to another device. The looks are inspired by the kinds of tools people already know; none uses any product's name, logo or artwork.
 
-**Icons.** Short labels with Font Awesome icons throughout. *Icons: Font Awesome Free by Fonticons, Inc., licensed CC BY 4.0 (https://fontawesome.com/license/free).* Only the 89 icons used are included, as path data in `lib/icons.js`; `node tools/build-icons.mjs` rebuilds it.
+**Icons.** Short labels with Font Awesome icons throughout. *Icons: Font Awesome Free by Fonticons, Inc., licensed CC BY 4.0 (https://fontawesome.com/license/free).* Only the 97 icons used are included, as path data in `lib/icons.js`; `node tools/build-icons.mjs` rebuilds it.
 
 ## Pasting and editing questions as text
 
@@ -282,11 +282,67 @@ Lecture-hall Wi-Fi is not reliable, and the worst outcome is a student who belie
 
 **The instructor's window.** The session title is at the top left; students here, answers in, and a QR code for the class site are at the top right. Below, the **left two-thirds** is the question with its solution (the choices with the right ones picked out, or the worked answer for an accounting problem), and the **right third** is the responses as bars that stand up as answers arrive. The solution is yours alone until you press *Show answer*; then it turns green on every screen and the right bar glows while the others fade. Restarting a question ("ask again") starts its clock bar full again.
 
-**What students see while they wait.** Between questions, a **burn bar** at the top: a bar from 🌱 to 🔥 with a faint dot for each classmate and a bright dot for them, so they can see where they stand without any numbers (only they see it; turn it off with "Private rank" in settings). When you close a question that has a right answer, they see one of ten drumroll lines (*Drumroll please…*, *Checking the ledgers…*) until you show it. A row of emoji reactions (👏 ❤️ 😂 🔥 🎉) floats up the projector, your window, and every student's waiting screen. **Ask the class** sits above **Earlier questions**, and the most recently shown answer is highlighted until the next question opens.
+**What students see while they wait.** Between questions, a **burn bar** at the top: a bar from 🌱 to 🔥 with a faint dot for each classmate and a bright dot for them, so they can see where they stand without any numbers (only they see it; turn it off with "Private rank" in settings). When you close a question that has a right answer, they see one of ten drumroll lines (*Drumroll please…*, *Checking the ledgers…*) until you show it. A row of emoji reactions (🤯 🤔 👍 🔥 👏 😵‍💫) floats up the projector, your window, and every student's waiting screen. **Ask the class** sits above **Earlier questions**, and the most recently shown answer is highlighted until the next question opens.
 
 **Saving as they type, and locking in.** Accounting problems save themselves a moment after each change, so a half-finished journal entry or T-account is kept (and earns partial credit for the parts that are right) even if time runs out. Any question can be **locked in** before the timer ends: a deliberate two-tap, and after that the answer can't be changed (how sure they are still can).
 
 **Game mode** (Instructor settings). Every question is worth 1000 points, split between taking part and getting it right with a slider (50/50 is 500 + 500). You can also re-set every question you've already written, which re-marks everyone's answers. Turning it off puts back the 1 + 1 defaults. Accounting problems give partial credit for each correct part either way.
+
+## Writing a whole course as text (and having an AI help)
+
+On the Sessions page, a group's **Import / export** button shows every session and question in the group as one block of text. Copy it into Claude or another AI assistant, ask for your changes, paste the result back, and press **Preview the changes**: you'll see exactly which sessions would be created, updated, or removed, and nothing changes until you press **Apply changes**. **Import a course** (top of the page) does the same for a brand-new course: paste the whole thing and it creates the group, its sections, and every session and question at once.
+
+The format is plain text:
+
+```
+GROUP: Managerial Accounting
+SECTIONS: ACCT 0301 Section 1; ACCT 0301 Section 2
+
+=== SESSION: Week 5: Accruals ===
+mode: live                 (live = one question at a time, quiz = all at once)
+id: k7f3m2qa               (written on export so an edit updates the same session)
+
+1. Which account is debited when wages are accrued?
+A. Cash
+B. Wages Expense *
+points: 1 + 2
+time: 90
+```
+
+Lines starting with `//` are notes and are ignored. Keep the `id:` lines when you edit an export (they keep changes attached to the right session or question); leave them out for something new. Sessions are matched by `id:`, or by title within the group. Missing sessions are left alone unless you tick "also remove sessions that aren't in the text" (and a session you've already run is never removed). Sections named in `SECTIONS:` that don't exist yet are created, and the preview tells you so. A mistake is reported with its line number and nothing is changed.
+
+**The template.** *Copy the template* (in the Import / export window, and in the session editor as *Copy the template (every question type)*) gives you a ready-made example with notes covering **every question type**: multiple choice, select-all, number (with tolerance), short text (with accepted answers), open response, matching, sorting, journal entries, T-accounts, financial statements, formula answers, and a quiz built on a shared scenario, plus **points** (`1 + 2`, `3`, `1 + 0`) and **time** (`90`, `2 min`, `1:30`, `none`). It is also a valid course, so you can try it as-is. Individual sessions work the same way in their own editor: the question text there uses exactly the same format.
+
+## Tables and pictures in a question
+
+**Tables.** Write one in the question with `|` between columns, like a table in a chat message:
+
+```
+1. Using the trial balance below, what is the total of the debit column?
+| Account | Debit | Credit |
+|---|---:|---:|
+| Cash | 4,000 | |
+| Accounts Payable | | 3,500 |
+answer: 4,000
+```
+
+The dashes line is optional (`:` in it sets left, right, or centre alignment), a column of figures lines up on the right by itself, and a wide table scrolls sideways on a phone. It appears as a real table on students' phones, in your control panel, on the projector, and in their reviews. Press **Add table** in the editor to drop in a starter table.
+
+**Pictures.** Press **Add image** (in the session editor, or on a question's form) and choose a PNG, JPEG, GIF, or WebP. The browser shrinks it (longest side 1400 px) before uploading, the server checks it really is a picture (no SVG, 2 MB at most), and it is stored in the database, so it's backed up with everything else. In the text it appears as a line like `image: k7f3m2qa`; keep that line when you edit an export in an AI assistant and the picture stays attached (an AI can't make new pictures, so add those in the editor). A picture that no question uses any more is cleared out automatically.
+
+## Groups, the course gradebook, and locked-out students
+
+**Groups of sessions.** On the Sessions page, sessions live in collapsible groups (every group starts closed). Make a group with *New group*, choose the sections it's taught to, and file sessions in it with the menu on each row. Starting a class from a group uses its section (if it has several, choose one in the group). Deleting a group keeps its sessions; they move to *Ungrouped*.
+
+**Clearing test data and deleting.** Every session row has **Clear responses** (removes every class run of that session: answers, check-ins, vibe checks, and wall posts; the questions stay, so you can run it again from scratch) and **Delete** (removes the session, its questions, and everything students did in it). Both say exactly how much would be lost before you confirm, and both work even if a test class is still running (it is ended and removed). Neither can be undone.
+
+**Course gradebook** (top bar → *Gradebook*). One row per student for the whole course (or one section): name and email, **attendance** as classes attended out of the classes where you took attendance, **points** as a percent of the points available from answers you've shown, and their **latest vibe**. Click the emoji for that student's full vibe history with notes. Click a column heading to sort.
+
+**A student who is locked out.** In the course gradebook, *Sign-in code* makes a one-time six-digit code for that one student. They tap *I have a code from my instructor* on the sign-in screen and enter their email and the code. It works once, for 30 minutes, and only for that student; instructor accounts can't use it. (The day-one class code still only creates new accounts.)
+
+**Typing to find an account.** In journal entries the account box is a search: type a few letters (*rec* finds Accounts Receivable) and the list narrows; tap one or use the arrow keys and Enter. Only real accounts can be chosen.
+
+**Unlocking.** A student who has locked in an answer can unlock it to change it (then lock again). **Game mode** now has an editable total (1000 by default) and scores are whole points.
 
 ## Class code for day one
 
@@ -296,7 +352,7 @@ Because a code the whole room knows must not be a way to pose as somebody else, 
 
 ## What it looks like
 
-The default style ("Bright and bold") follows AskLoop: a warm cream canvas, big white rounded cards, heavy headline type, electric blue for actions, a neon-lime highlight, and four vivid answer colors (blue, purple, pink, orange). When results appear the bars grow in, one after another, and when you show the answer the right bar pops in bright green while the others fade; a student whose own answer was just revealed gets confetti for a right answer. Animations are switched off for anyone whose device is set to reduce motion. The projector view is a dark navy stage with neon accents. A highlighted **Join** pill appears in a student's top bar whenever one of their classes is running, and takes them straight to it. The other three styles (clean, professional, soft and friendly) are still in Settings.
+The default style ("Bright and bold") follows AskLoop: a warm cream canvas, big white rounded cards, heavy headline type, electric blue for actions, a neon-lime highlight, and four vivid answer colors (blue, purple, pink, orange). When results appear the bars grow in, one after another, and when you show the answer the right bar pops in bright green while the others fade; a student whose own answer was just revealed gets confetti for a right answer. Animations are switched off for anyone whose device is set to reduce motion. The projector view is a dark navy stage with neon accents. A highlighted **Join** pill appears in a student's top bar whenever one of their classes is running, and takes them straight to it. The other looks (All around, Hoot, Trix) are in Settings.
 
 ## If sign-in emails are slow
 
@@ -404,13 +460,13 @@ Sign-in lives in `lib/server/auth.js`, and the rest of the app only sees the ses
 
 - **Accounting engine (34 checks).** Formulas (including that they can't run code), random numbers (stable per student, evenly spread, independent of each other), and the grading rules for journal entries, T-accounts, and statements, including partial credit.
 - **Question text (parser).** Reading pasted text, turning questions back into text and reading them again, every starter template, and error messages with line numbers.
-- **The server (90 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
+- **The server (94 checks).** Sign-in; who can see what; sections and settings; a student's own record (held back until an answer is shown, "not taken" versus "absent", agreeing with the gradebook); timers; both kinds of points; text import and editing; running a session twice; upgrading an older database (with a backup); and for accounting problems, that each student gets their own numbers, answers are graded against *their* numbers, later stages stay hidden, the key never reaches a student before the reveal, re-scoring when numbers change, the rules about changing a problem that has answers, and 300 students answering a randomized statement at once (about 0.2 seconds on a test machine).
 - **Bad connections (20 checks, plus tests against the real server).** The retry queue driven with a pretend network and clock: back-off timing, retry on reconnect, answers replaced while a request is out, one request at a time, revisions that keep increasing even if the clock steps backwards, refused answers dropped, a signed-out phone keeping its answers, and answers surviving a reload. Then the same queue against the real server with the network failing at the worst moments: a request that never arrives, a request the server saved but whose reply was lost, a request that times out and then lands *after* the student changed their answer, and going offline until the question closes.
 - **Encryption (10 + 13 checks).** The cryptography on its own (a value opens only with the right key and only for its own record, any change is detected, backups round-trip), and then real server processes against real data folders, scanning the actual bytes of every file for a student's name, email, answer, and email domain; the wrong key and a missing key; upgrading an old unencrypted database without leaving readable copies; and the restore and key-rotation tools.
 - **Class flow (16 checks).** The "what's the next step" logic that drives the Now card and the Space key: the sequence, skipping around, polls with no answer to show, ending a class never being a shortcut, and what the big screen shows.
 - **Build rules (10 checks).** The compose file being valid YAML (a ": " inside a value once broke a deploy), the stack building rather than downloading the app, and things Next.js refuses to build and that can't be tried without a full install: a page exporting anything but its screen, browser code reaching into server code, a file using hooks without being marked as client code.
 - **Installing (7 checks).** The manifest, every icon file at the size it claims, the iPhone icon having no transparency, the browser-tab icon, and the service-worker rules.
-- **The screens (83 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
+- **The screens (87 checks).** The real components are rendered to HTML with real data from the accounting engine: every kind of problem as a student sees it, the review after the answer is shown, the projector, the preview, and every page's first screen, plus the code that turns typed text into answers, every state an answer can be in when the connection is bad (saving, saved, not saved yet, refused), how network failures are told apart from the server saying no, and the My record page. This one needs `esbuild` (installed by `npm install`) and skips itself if it's missing.
 
 I also confirmed the checks catch real mistakes by deliberately breaking sixty-four behaviors (among them: a sort's correct order reaching a student, every student being shown the same order, matching scored all-or-nothing, the vibe check enforced only on the screen, and a new sign-in code cancelling the old one) (among them: an explanation reaching students before the answer, student data written readable, the wrong database upgrade leaving old text on disk, Space ending a class, a question hidden behind the check-in code, a missing "not submitted yet" warning, totals that give away which answers were wrong, an untaken attendance shown as "Absent", a late, older answer overwriting a newer one, retries ignoring their back-off, every student getting the same numbers, the answer key reaching students, grading against the wrong student's numbers, no re-scoring after a change, no partial credit, the projector showing a chart too early, and the shared story repeating on every quiz question) and watching each get caught.
 

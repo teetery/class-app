@@ -9,6 +9,7 @@ import Record from '@/app/record/page'
 import Settings from '@/app/settings/page'
 import Instructor from '@/app/instructor/page'
 import InstructorSettings from '@/app/instructor/settings/page'
+import CourseGradebook from '@/app/instructor/course/page'
 import RunControl from '@/app/instructor/runs/[runId]/page'
 import Grades from '@/app/instructor/[id]/grades/page'
 import SessionEditor from '@/app/instructor/[id]/page'
@@ -22,6 +23,7 @@ defineRoute('/record', Record)
 defineRoute('/settings', Settings)
 defineRoute('/instructor', Instructor)
 defineRoute('/instructor/settings', InstructorSettings)
+defineRoute('/instructor/course', CourseGradebook)
 defineRoute('/instructor/runs/[runId]', RunControl)
 defineRoute('/instructor/[id]/grades', Grades)
 defineRoute('/instructor/[id]', SessionEditor)

@@ -8,6 +8,7 @@ import Countdown from '@/components/Countdown'
 import SimInput from '@/components/sim/SimInput'
 import BurnBar from '@/components/BurnBar'
 import Confidence from '@/components/Confidence'
+import Prompt from '@/components/Prompt'
 import Drumroll from '@/components/Drumroll'
 import { ReactionBar, ReactionLayer } from '@/components/Reactions'
 import ConnectionBanner from '@/components/ConnectionBanner'
@@ -137,7 +138,7 @@ export default function StudentRunPage() {
   const justShown = new Set(shownBefore.current === null ? [] : Object.keys(keys).filter((id) => !shownBefore.current.has(id)))
   const isQuiz = run.mode === 'quiz'
   const closed = questions.filter((q) => q.status === 'closed')
-  const reviewList = isQuiz ? closed : [...closed].reverse()
+  const reviewList = isQuiz ? closed : [...closed].sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)) || b.position - a.position)
   // The newest answer that has been shown stays picked out until the next question comes up.
   const latestRevealId = [...closed].filter((q) => keys[q.id]).sort((a, b) => String(b.opened_at).localeCompare(String(a.opened_at)))[0]?.id
   // A question with a right answer has closed but its answer hasn't been shown yet: this is the drumroll.
@@ -423,7 +424,15 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drafts, dirty])
 
-  // Lock in: this is my answer, and I'm done. Asks twice, because it can't be undone.
+  // Unlock: take the lock off, so the answer can be changed again (and locked again).
+  const unlock = (q) => {
+    const r = answerOf(q)
+    if (r.error) return setErrors((e) => ({ ...e, [q.id]: r.error }))
+    const level = feelingOf(q)
+    queue.submit({ [q.id]: r.answer }, level ? { [q.id]: level } : {}, { [q.id]: false })
+  }
+
+  // Lock in: this is my answer, and I'm done. Asks twice (it's a deliberate step).
   const [armed, setArmed] = useState({})
   const lockIn = (q) => {
     if (!armed[q.id]) {
@@ -527,7 +536,7 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
                 {isSim(q) && <span>{KIND_LABELS[q.kind]}</span>}
                 <span><Icon name="trophy" /> {shortPoints(q)}</span>
               </div>
-              <p className="q-prompt">{q.prompt}</p>
+              <Prompt text={q.prompt} image={q.image} className="q-prompt" />
 
               {isSim(q) && (
                 <SimInput q={q} chart={chart} draft={d} disabled={frozen} onChange={(patch) => setDraft(q.id, patch)} />
@@ -597,6 +606,9 @@ function AnswerForm({ questions, responses, chart, clock, quiz, queue }) {
               {lockedIn && !locked && (
                 <p className="locked-note" role="status">
                   <Icon name="lock" /> Locked in. Sit tight while the rest of the class finishes.
+                  <button type="button" className="btn btn-secondary btn-small" onClick={() => unlock(q)}>
+                    <Icon name="lock-open" /> Unlock to change
+                  </button>
                 </p>
               )}
               {dirty[q.id] && !locked && !sendsOnTap(q) && !autoSaves(q) && (

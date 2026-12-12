@@ -70,8 +70,9 @@ export default function Appearance({ profile, onChange }) {
         </div>
       </fieldset>
 
-      <fieldset className="fieldset">
+      <fieldset className="fieldset" disabled={(profile.style || 'bold') !== 'bold'}>
         <legend>Accent color</legend>
+        {(profile.style || 'bold') !== 'bold' && <p className="hint">This style brings its own colors. Accent colors are for Bright and bold.</p>}
         <div className="swatches">
           {ACCENTS.map((a) => (
             <button

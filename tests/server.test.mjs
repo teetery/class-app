@@ -18,7 +18,7 @@ fs.mkdirSync(path.join(work, 'lib/server'), { recursive: true })
 for (const f of fs.readdirSync(path.join(root, 'lib/server'))) {
   fs.copyFileSync(path.join(root, 'lib/server', f), path.join(work, 'lib/server', f))
 }
-for (const f of ['grading.js', 'format.js', 'prefs.js', 'questionText.js', 'sim.js', 'accounts.js', 'simTemplates.js', 'answerQueue.js', 'structured.js', 'vibe.js']) {
+for (const f of ['grading.js', 'format.js', 'prefs.js', 'questionText.js', 'sim.js', 'accounts.js', 'simTemplates.js', 'answerQueue.js', 'structured.js', 'vibe.js', 'courseText.js']) {
   fs.copyFileSync(path.join(root, 'lib', f), path.join(work, 'lib', f))
 }
 fs.writeFileSync(path.join(work, 'package.json'), '{"type":"module"}')
@@ -54,15 +54,16 @@ const sent = []
 setMailer(async (m) => sent.push(m))
 const lastCode = (email) => [...sent].reverse().find((m) => m.to === email).text.match(/\b(\d{6})\b/)[1]
 
-async function call(method, urlPath, { body, cookie, ip = '10.0.0.1', origin = 'https://class.example.edu' } = {}) {
+async function call(method, urlPath, { body, raw, contentType, cookie, ip = '10.0.0.1', origin = 'https://class.example.edu' } = {}) {
   const headers = { 'cf-connecting-ip': ip }
   if (cookie) headers.cookie = cookie
   if (body !== undefined) headers['content-type'] = 'application/json'
+  if (raw !== undefined) headers['content-type'] = contentType
   if (method !== 'GET' && origin) headers.origin = origin
   const req = new Request('http://localhost/api' + urlPath, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: raw !== undefined ? raw : body !== undefined ? JSON.stringify(body) : undefined,
   })
   const res = await handle(req, urlPath.split('?')[0].split('/').filter(Boolean))
   const text = await res.text()
@@ -302,11 +303,11 @@ for (const n of ['amy', 'bob', 'cat', 'dave', 'eve', 'zoe']) people[n] = await s
 
 await test('instructor defaults: 60 seconds, 1 + 1 points, and they can be changed', async () => {
   const g = await call('GET', '/instructor/settings', { cookie: prof })
-  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, extra_accounts: '' })
+  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, game_total_points: 1000, extra_accounts: '' })
   const bad = [{ default_timer_seconds: 3 }, { default_timer_seconds: 90.5 }, { default_points_correct: -1 }, { default_points_participation: 'x' }, { attendance_rotate_seconds: 5 }, { attendance_rotate_seconds: 20.5 }, { attendance_rotate_seconds: 500 }, { attendance_grace_seconds: 100 }, { attendance_grace_seconds: -1 }]
   for (const b of bad) assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: b })).status, 400, JSON.stringify(b))
   const ok = await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 90, default_points_correct: 2 } })
-  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, extra_accounts: '' })
+  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, game_total_points: 1000, extra_accounts: '' })
   await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 60, default_points_correct: 1 } })
   assert.equal((await call('GET', '/instructor/settings', { cookie: people.amy })).status, 403)
 })
@@ -1550,19 +1551,20 @@ await test('a person chooses a style, it is remembered for their account, and ba
   resetRateLimits()
   const c = await signIn('stylish@pitt.edu', '10.7.0.1')
   assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, 'bold', 'the default look')
-  for (const style of ['clean', 'professional', 'friendly', 'bold']) {
+  for (const style of ['around', 'hoot', 'trix', 'bold']) {
     const r = await call('PATCH', '/me', { cookie: c, body: { style } })
     assert.equal(r.status, 200)
     assert.equal(r.data.user.style, style)
     assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, style, 'and it is still there on the next visit')
   }
   assert.equal((await call('PATCH', '/me', { cookie: c, body: { style: 'neon' } })).status, 400)
+  assert.equal((await call('PATCH', '/me', { cookie: c, body: { style: 'clean' } })).status, 400, 'a look that has been retired is not accepted')
   assert.equal((await call('PATCH', '/me', { cookie: c, body: { style: '<script>' } })).status, 400)
   assert.equal((await call('GET', '/me', { cookie: c })).data.user.style, 'bold', 'a refused change changes nothing')
   // style is independent of light/dark and the accent color
-  await call('PATCH', '/me', { cookie: c, body: { style: 'clean', theme: 'dark', accent: 'teal' } })
+  await call('PATCH', '/me', { cookie: c, body: { style: 'hoot', theme: 'dark', accent: 'teal' } })
   const me = (await call('GET', '/me', { cookie: c })).data.user
-  assert.deepEqual([me.style, me.theme, me.accent], ['clean', 'dark', 'teal'])
+  assert.deepEqual([me.style, me.theme, me.accent], ['hoot', 'dark', 'teal'])
 })
 
 await test('"select all that apply" earns partial credit, never tells students which are right, and is counted pick by pick', async () => {
@@ -2077,6 +2079,208 @@ await test('the vibe check: required right after checking in, enforced by the se
   assert.deepEqual(m.find((r) => r[1] === 'vb3').slice(-2), ['', ''])
 })
 
+await test('pictures and tables in a question: uploaded and checked, shown to students, kept in the text, and cleaned up', async () => {
+  resetRateLimits()
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const up = (bytes, cookie = prof, type = 'image/png') => call('POST', '/instructor/images', { cookie, raw: bytes, contentType: type })
+  const stu = await signIn('pics@pitt.edu', '10.80.0.1')
+
+  // only the instructor uploads, and what is sent has to really be a picture
+  assert.equal((await up(PNG, stu)).status, 403)
+  assert.equal((await up(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), prof, 'image/svg+xml')).status, 400, 'no SVG: it can carry scripts')
+  assert.equal((await up(Buffer.from('not a picture at all'), prof, 'image/png')).status, 400, 'a file that only claims to be a PNG is refused')
+  assert.equal((await up(Buffer.concat([PNG, Buffer.alloc(2_100_000)]))).status, 413)
+  const { id } = (await up(PNG)).data
+  assert.match(id, /^[a-z0-9]+$/)
+
+  // anyone signed in can view it; nobody else
+  const seen = await call('GET', `/images/${id}`, { cookie: stu })
+  assert.equal(seen.status, 200)
+  assert.equal(seen.res.headers.get('content-type'), 'image/png')
+  assert.match(seen.res.headers.get('cache-control'), /immutable/)
+  assert.equal(seen.res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal((await call('GET', `/images/${id}`)).status, 401)
+  assert.equal((await call('GET', '/images/nope', { cookie: stu })).status, 404)
+
+  // in the text: a table is part of the stem, image: names the picture, and both survive an export and re-import
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Pictures', mode: 'live' } })).data.session.id
+  const text = `1. Use the table.\n| Item | Amount |\n|---|---:|\n| Cash | 5 |\nimage: ${id}\nA. Yes *\nB. No`
+  assert.equal((await call('POST', `/instructor/sessions/${sid}/import`, { cookie: prof, body: { text } })).status, 200)
+  const [q] = (await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions
+  assert.equal(q.image, id)
+  assert.match(q.prompt, /\| Item \| Amount \|\n\|---\|---:\|\n\| Cash \| 5 \|/)
+  const out = (await call('GET', `/instructor/sessions/${sid}/questions-text`, { cookie: prof })).data.text
+  assert.match(out, new RegExp(`image: ${id}`))
+  assert.match(out, /\| Cash \| 5 \|/)
+  assert.equal((await call('PUT', `/instructor/sessions/${sid}/questions-text`, { cookie: prof, body: { text: out } })).status, 200)
+  assert.equal((await call('GET', `/instructor/sessions/${sid}`, { cookie: prof })).data.questions[0].image, id, 'still attached after a round trip')
+
+  // a picture that isn't in this app is explained, not silently dropped
+  const bad = await call('POST', `/instructor/sessions/${sid}/import`, { cookie: prof, body: { text: '1. Hello?\nimage: zzzzzz\nA. Yes *\nB. No' } })
+  assert.equal(bad.status, 400)
+  assert.match(JSON.stringify(bad.data), /isn’t in this app/)
+
+  // the simple form can set and clear it
+  const made = (await call('POST', `/instructor/sessions/${sid}/questions`, { cookie: prof, body: { kind: 'text', prompt: 'Name it', correct: { accepted: ['x'] }, image_id: id, points_participation: 1, points_correct: 1 } })).data.question
+  assert.equal(made.image, id)
+
+  // a picture nothing uses any more is cleared out (after an hour's grace for one not yet saved)
+  await call('DELETE', `/instructor/questions/${made.id}`, { cookie: prof })
+  await atOffset(2 * 3600_000, () => call('DELETE', `/instructor/questions/${q.id}`, { cookie: prof }))
+  assert.equal((await call('GET', `/images/${id}`, { cookie: stu })).status, 404)
+})
+
+await test('clearing a session wipes what students did and keeps the questions; deleting works even with a class running', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Clear section' } })).data.section
+  const stu = await signIn('clearme@pitt.edu', '10.70.0.1')
+  await call('PATCH', '/me', { cookie: stu, body: { section_ids: [sec.id] } })
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Test run', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await call('PATCH', `/instructor/runs/${run.id}`, { cookie: prof, body: { attendance_open: true } })
+  const code = (await call('POST', `/instructor/runs/${run.id}/attendance-code`, { cookie: prof })).data.code
+  await call('POST', `/runs/${run.id}/checkin`, { cookie: stu, body: { code } })
+  await call('POST', `/runs/${run.id}/vibe`, { cookie: stu, body: { mood: 'good' } })
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  await call('POST', `/runs/${run.id}/answers`, { cookie: stu, body: { answers: { [q.id]: { index: 1 } } } })
+  const row = async () => (await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.find((x) => x.id === sid)
+  assert.deepEqual([(await row()).runs.length, (await row()).response_count, (await row()).checkin_count], [1, 1, 1], 'the list says what is there, so a confirmation can say what would be lost')
+
+  // clear: the class, its answers, check-ins and vibes go; the session and its question stay
+  assert.equal((await call('POST', `/instructor/sessions/${sid}/clear`, { cookie: stu })).status, 403)
+  assert.equal((await call('POST', `/instructor/sessions/${sid}/clear`, { cookie: prof })).data.cleared, 1)
+  const after = await row()
+  assert.deepEqual([after.runs.length, after.response_count, after.checkin_count, after.question_count], [0, 0, 0, 1])
+  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM vibe_checks WHERE run_id = ?', run.id).n, 0)
+  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM attendance WHERE run_id = ?', run.id).n, 0)
+
+  // it can be run again from scratch, and deleting with a class running needs the explicit say-so
+  const run2 = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  assert.equal((await call('DELETE', `/instructor/sessions/${sid}`, { cookie: prof })).status, 409, 'not by accident')
+  assert.equal((await call('DELETE', `/instructor/sessions/${sid}?force=1`, { cookie: prof })).status, 200)
+  assert.equal((await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.some((x) => x.id === sid), false)
+  assert.equal(dbmod.get('SELECT COUNT(*) AS n FROM runs WHERE id = ?', run2.id).n, 0)
+})
+
+await test('a whole course as text: preview changes nothing, apply builds it, the export reads back in place, and mistakes name their line', async () => {
+  resetRateLimits()
+  const { COURSE_TEMPLATE } = await imp('lib/courseText.js')
+  const post = (action, body, cookie = prof) => call('POST', `/instructor/course-text/${action}`, { cookie, body })
+  const groupsNow = async () => (await call('GET', '/instructor/groups', { cookie: prof })).data.groups
+  const before = (await groupsNow()).length
+
+  // the template itself is a valid course. A preview shows what would happen and changes nothing.
+  const pre = (await post('preview', { text: COURSE_TEMPLATE })).data
+  assert.deepEqual([pre.dry_run, pre.group.created, pre.sessions.map((x) => [x.action, x.created])], [true, true, [['created', 8], ['created', 4], ['created', 3]]])
+  assert.deepEqual(pre.sections_created, ['ACCT 0301 Section 1 (MWF 9:00)', 'ACCT 0301 Section 2 (MWF 10:00)'])
+  assert.equal((await groupsNow()).length, before, 'a preview leaves no group behind')
+  assert.equal((await call('GET', '/sections', { cookie: prof })).data.sections.some((x) => x.name.startsWith('ACCT 0301 Section 2')), false, 'and no sections')
+
+  // apply it: the group, its sections, three sessions with their questions
+  assert.equal((await post('apply', { text: COURSE_TEMPLATE }, people.amy)).status, 403, 'students cannot')
+  const done = (await post('apply', { text: COURSE_TEMPLATE })).data
+  const g = (await groupsNow()).find((x) => x.name === 'Managerial Accounting')
+  assert.equal(g.section_ids.length, 2)
+  const sessions = (await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.filter((x) => x.group_id === g.id)
+  assert.deepEqual(sessions.map((x) => [x.title, x.mode, x.question_count]).sort(), [['Week 1: Everyday question types', 'live', 8], ['Week 2 Quiz: Hartwell Consulting', 'quiz', 3], ['Week 2: Accounting problems', 'live', 4]])
+  assert.equal(done.sessions.length, 3)
+  assert.equal((await post('apply', { text: COURSE_TEMPLATE })).status, 409, 'the same course name cannot be created twice')
+
+  // the export reads straight back in, updating the same sessions and questions rather than adding copies
+  const exported = (await call('GET', `/instructor/groups/${g.id}/text`, { cookie: prof })).data.text
+  assert.match(exported, /^\/\/ Edit this text/)
+  assert.match(exported, /=== SESSION: Week 1: Everyday question types ===\nmode: live\nid: /)
+  const again = (await post('apply', { text: exported, group_id: g.id })).data
+  assert.deepEqual(again.sessions.map((x) => [x.action, x.created, x.deleted]), [['updated', 0, 0], ['updated', 0, 0], ['updated', 0, 0]])
+  assert.equal((await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.filter((x) => x.group_id === g.id).length, 3)
+
+  // edit: reword a question, add a session, drop one (only removed when asked)
+  const edited = exported
+    .replace('Which account is debited when wages are accrued?', 'Which account is DEBITED when wages are accrued?')
+    .replace(/=== SESSION: Week 2 Quiz[\s\S]*$/, '=== SESSION: Week 3: New topic ===\nmode: live\n\n1. What does a credit to Cash do?\nA. Increases it\nB. Decreases it *\npoints: 1 + 1\ntime: 30\n')
+  const kept = (await post('preview', { text: edited, group_id: g.id })).data
+  assert.deepEqual([kept.sessions.map((x) => x.action), kept.removed, kept.kept], [['updated', 'updated', 'created'], [], ['Week 2 Quiz: Hartwell Consulting']])
+  const cut = (await post('apply', { text: edited, group_id: g.id, remove_missing: true })).data
+  assert.deepEqual(cut.removed, ['Week 2 Quiz: Hartwell Consulting'])
+  const now = (await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.filter((x) => x.group_id === g.id)
+  assert.deepEqual(now.map((x) => x.title).sort(), ['Week 1: Everyday question types', 'Week 2: Accounting problems', 'Week 3: New topic'])
+  const first = now.find((x) => x.title.startsWith('Week 1'))
+  assert.match((await call('GET', `/instructor/sessions/${first.id}/questions-text`, { cookie: prof })).data.text, /DEBITED/)
+
+  // a mistake is reported against the line it is on, and nothing is changed
+  const lines = exported.split('\n')
+  const at = lines.findIndex((l) => l.startsWith('answer: 540'))
+  lines[at] = 'points: lots'
+  const bad = await post('apply', { text: lines.join('\n'), group_id: g.id })
+  assert.equal(bad.status, 400)
+  assert.ok(bad.data.details.some((e) => Math.abs(e.line - (at + 1)) <= 2 && /Week 1/.test(e.message)), 'the problem is reported near the line that was changed: ' + JSON.stringify(bad.data.details))
+  assert.equal((await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.filter((x) => x.group_id === g.id).length, 3)
+  assert.equal((await post('apply', { text: 'just some questions\n1. Hello?' })).status, 400, 'text with no sessions is explained, not guessed at')
+})
+
+await test('sign-in codes for locked-out students, groups of sessions, the course gradebook, unlock, and the game total', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Course section' } })).data.section
+  const stu = await signIn('locked@pitt.edu', '10.60.0.1')
+  await call('PATCH', '/me', { cookie: stu, body: { section_ids: [sec.id], full_name: 'Lena Locked' } })
+  const id = (await call('GET', '/me', { cookie: stu })).data.user.id
+  const activate = (email, code) => call('POST', '/auth/activate', { body: { email, code }, ip: '10.60.0.2' })
+
+  // a one-time code from the instructor: only the instructor can make it, it works once, and it runs out
+  assert.equal((await call('POST', `/instructor/students/${id}/rescue-code`, { cookie: stu })).status, 403)
+  const { code } = (await call('POST', `/instructor/students/${id}/rescue-code`, { cookie: prof })).data
+  assert.match(code, /^\d{6}$/)
+  assert.equal((await activate('locked@pitt.edu', code === '000000' ? '111111' : '000000')).status, 409, 'a wrong code does nothing')
+  const ok = await activate('locked@pitt.edu', code)
+  assert.equal(ok.status, 200)
+  assert.equal((await call('GET', '/me', { cookie: ok.res.headers.get('set-cookie').split(';')[0] })).data.user.email, 'locked@pitt.edu')
+  assert.equal((await activate('locked@pitt.edu', code)).status, 409, 'and only once')
+  const again = (await call('POST', `/instructor/students/${id}/rescue-code`, { cookie: prof })).data.code
+  resetRateLimits()
+  assert.equal((await atOffset(31 * 60_000, () => activate('locked@pitt.edu', again))).status, 409, 'thirty minutes, no longer')
+  assert.equal((await call('POST', '/instructor/students/nobody/rescue-code', { cookie: prof })).status, 404)
+  assert.equal((await activate('someone-else@pitt.edu', again)).status, 400, 'a student code does not work for anyone else')
+
+  // groups: sessions can be filed, each group has its sections, and deleting a group keeps the sessions
+  const g = (await call('POST', '/instructor/groups', { cookie: prof, body: { name: 'Managerial', section_ids: [sec.id] } })).data.group
+  assert.deepEqual(g.section_ids, [sec.id])
+  assert.equal((await call('POST', '/instructor/groups', { cookie: prof, body: { name: 'Bad', section_ids: ['nope'] } })).status, 400)
+  assert.equal((await call('POST', '/instructor/groups', { cookie: stu, body: { name: 'Sneaky' } })).status, 403)
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Filed', mode: 'live' } })).data.session.id
+  await call('PATCH', `/instructor/sessions/${sid}`, { cookie: prof, body: { group_id: g.id } })
+  const filed = (await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.find((x) => x.id === sid)
+  assert.equal(filed.group_id, g.id)
+  assert.equal((await call('PATCH', `/instructor/groups/${g.id}`, { cookie: prof, body: { name: 'Managerial II', section_ids: [] } })).data.group.section_ids.length, 0)
+  await call('DELETE', `/instructor/groups/${g.id}`, { cookie: prof })
+  assert.equal((await call('GET', '/instructor/sessions', { cookie: prof })).data.sessions.find((x) => x.id === sid).group_id, null)
+  assert.equal((await call('GET', '/instructor/groups', { cookie: prof })).data.groups.some((x) => x.id === g.id), false)
+
+  // the course gradebook lists the section's students with attendance, points and vibe
+  const book = (await call('GET', `/instructor/course?section=${sec.id}`, { cookie: prof })).data
+  const row = book.rows.find((r) => r.email === 'locked@pitt.edu')
+  assert.deepEqual([row.name, row.attended, row.classes, row.percent, row.vibe], ['Lena Locked', 0, 0, null, null])
+  assert.deepEqual((await call('GET', `/instructor/students/${id}/vibes`, { cookie: prof })).data.vibes, [])
+  assert.equal((await call('GET', '/instructor/course', { cookie: stu })).status, 403)
+
+  // the game total is editable, with whole-point splits
+  const put = (body) => call('PUT', '/instructor/settings', { cookie: prof, body })
+  assert.equal((await put({ game_total_points: 5 })).status, 400)
+  const on = (await put({ game_mode: true, game_total_points: 100, game_participation_percent: 33 })).data.settings
+  assert.deepEqual([on.default_points_participation, on.default_points_correct, on.game_total_points], [33, 67, 100])
+  await put({ game_mode: false, game_total_points: 1000, game_participation_percent: 50 })
+
+  // unlocking: take the lock off and the answer can be changed
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  const send = (answer, locks) => call('POST', `/runs/${run.id}/answers`, { cookie: stu, body: { answers: { [q.id]: answer }, locks } })
+  await send({ index: 0 }, { [q.id]: true })
+  assert.match((await send({ index: 1 })).data.errors[q.id], /locked in/)
+  assert.equal((await send({ index: 0 }, { [q.id]: false })).data.results[q.id].locked, false)
+  assert.equal((await send({ index: 1 })).data.results[q.id].score, 2, 'after unlocking, it can change')
+})
+
 await test('locking in, reactions, and game mode', async () => {
   resetRateLimits()
   const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Game section' } })).data.section
@@ -2104,8 +2308,10 @@ await test('locking in, reactions, and game mode', async () => {
   // reactions: one of five emoji, and not in a flood
   assert.equal((await call('POST', `/runs/${run.id}/react`, { cookie: w.gm1, body: { emoji: '🔥' } })).status, 200)
   assert.equal((await call('POST', `/runs/${run.id}/react`, { cookie: w.gm1, body: { emoji: '💩' } })).status, 400)
+  assert.equal((await call('POST', `/runs/${run.id}/react`, { cookie: w.gm1, body: { emoji: '😵‍💫' } })).status, 200, 'spiral eyes is one of the six')
+  resetRateLimits()
   let last
-  for (let i = 0; i < 11; i++) last = await call('POST', `/runs/${run.id}/react`, { cookie: w.gm2, body: { emoji: '❤️' } })
+  for (let i = 0; i < 11; i++) last = await call('POST', `/runs/${run.id}/react`, { cookie: w.gm2, body: { emoji: '👍' } })
   assert.equal(last.status, 429)
 
   // game mode: 1000 points a question, split by the weight; turning it off puts the old defaults back

@@ -66,6 +66,11 @@ export default function TopBar({ profile, children }) {
               <Link className="btn btn-quiet btn-small" href={instructor ? '/instructor' : '/class'}>
                 {instructor ? 'Sessions' : 'Class'}
               </Link>
+              {instructor && (
+                <Link className="btn btn-quiet btn-small" href="/instructor/course">
+                  Gradebook
+                </Link>
+              )}
               {!instructor && (
                 <Link className="btn btn-quiet btn-small" href="/record">
                   My record

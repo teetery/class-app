@@ -1,5 +1,7 @@
 'use client'
 
+import Prompt from '@/components/Prompt'
+
 import { useMemo, useState } from 'react'
 import SimInput from '@/components/sim/SimInput'
 import SimKey from '@/components/sim/SimKey'
@@ -45,7 +47,7 @@ function PreviewItem({ q, number, p, chart }) {
           <p className="scenario-text">{p.background}</p>
         </div>
       )}
-      <p className="q-prompt">{p.prompt}</p>
+      <Prompt text={p.prompt} className="q-prompt" />
       {p.sim && <SimInput q={view} chart={chart} draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />}
       <div className="preview-key">
         <h4 className="sim-subhead">Answer key for these numbers</h4>

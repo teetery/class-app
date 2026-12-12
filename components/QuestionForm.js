@@ -1,5 +1,8 @@
 'use client'
 
+import Icon from '@/components/Icon'
+import StemTools from '@/components/StemTools'
+import { TABLE_SKELETON } from '@/lib/promptBlocks'
 import { useState } from 'react'
 import { parseNumeric } from '@/lib/format'
 
@@ -12,6 +15,7 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
 
   const [kind, setKind] = useState(initial?.kind ?? 'mc')
   const [prompt, setPrompt] = useState(initial?.prompt ?? '')
+  const [imageId, setImageId] = useState(initial?.image ?? null)
   const [choices, setChoices] = useState(initial?.choices ? [...initial.choices] : ['', '', '', ''])
   const [correctIndex, setCorrectIndex] = useState(initial?.kind === 'mc' && key ? key.index : null)
   const [numValue, setNumValue] = useState(initial?.kind === 'numeric' && key ? num(key.value) : '')
@@ -96,6 +100,7 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
         points_correct: pointsC,
         timer_seconds: timer,
         explanation: explanation.trim(),
+        image_id: imageId,
       })
       if (!editing) reset()
     } catch (err) {
@@ -127,6 +132,21 @@ export default function QuestionForm({ settings, initial, onSubmit, onCancel, su
       <div className="field">
         <label htmlFor="prompt">Question</label>
         <textarea id="prompt" className="textarea" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+        <div className="stem-bar">
+          <StemTools
+            hasImage={Boolean(imageId)}
+            onTable={() => setPrompt((p) => (p.trim() ? p.replace(/\s+$/, '') + '\n' : '') + TABLE_SKELETON.join('\n'))}
+            onImage={setImageId}
+          />
+        </div>
+        {imageId && (
+          <figure className="q-figure q-figure-edit">
+            <img src={`/api/images/${imageId}`} alt="The picture shown with this question" />
+            <button type="button" className="btn btn-quiet btn-small btn-danger-text" onClick={() => setImageId(null)}>
+              <Icon name="trash" /> Remove picture
+            </button>
+          </figure>
+        )}
       </div>
 
       {kind === 'mc' && (
