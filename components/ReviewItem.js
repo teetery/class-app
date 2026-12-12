@@ -7,7 +7,7 @@ import { formatAnswer, formatKey, formatNumber, isSim } from '@/lib/format'
 
 // One question as a student reviews it afterwards: their answer, the right answer once it has been
 // shown, and their points. Used in class (earlier questions) and on the "My record" page.
-export default function ReviewItem({ q, response, correct, review, explanation, fresh = false }) {
+export default function ReviewItem({ q, response, correct, review, explanation, fresh = false, latest = false }) {
   const revealed = correct !== undefined && correct !== null
   const graded = q.points_correct > 0
   // Showing a score before the answer is revealed would give the answer away.
@@ -23,7 +23,8 @@ export default function ReviewItem({ q, response, correct, review, explanation, 
   } else if (!graded) verdict = { text: 'Participation', tone: 'neutral' }
 
   return (
-    <li className={`review-item ${fresh ? 'is-fresh' : ''}`}>
+    <li className={`review-item ${fresh ? 'is-fresh' : ''} ${latest ? 'is-latest' : ''}`}>
+      {latest && <span className="chip chip-new">Just shown</span>}
       <p className="review-prompt">{q.prompt}</p>
       {isSim(q) ? (
         <div style={{ gridColumn: '1 / -1' }}>

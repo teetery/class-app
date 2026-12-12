@@ -302,11 +302,11 @@ for (const n of ['amy', 'bob', 'cat', 'dave', 'eve', 'zoe']) people[n] = await s
 
 await test('instructor defaults: 60 seconds, 1 + 1 points, and they can be changed', async () => {
   const g = await call('GET', '/instructor/settings', { cookie: prof })
-  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, extra_accounts: '' })
+  assert.deepEqual(g.data.settings, { default_timer_seconds: 60, default_points_participation: 1, default_points_correct: 1, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, extra_accounts: '' })
   const bad = [{ default_timer_seconds: 3 }, { default_timer_seconds: 90.5 }, { default_points_correct: -1 }, { default_points_participation: 'x' }, { attendance_rotate_seconds: 5 }, { attendance_rotate_seconds: 20.5 }, { attendance_rotate_seconds: 500 }, { attendance_grace_seconds: 100 }, { attendance_grace_seconds: -1 }]
   for (const b of bad) assert.equal((await call('PUT', '/instructor/settings', { cookie: prof, body: b })).status, 400, JSON.stringify(b))
   const ok = await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 90, default_points_correct: 2 } })
-  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, extra_accounts: '' })
+  assert.deepEqual(ok.data.settings, { default_timer_seconds: 90, default_points_participation: 1, default_points_correct: 2, attendance_rotate_seconds: 20, attendance_grace_seconds: 10, student_history_mode: 'scores', show_rank: 1, wall_enabled: 1, vibe_check_required: 1, game_mode: 0, game_participation_percent: 50, extra_accounts: '' })
   await call('PUT', '/instructor/settings', { cookie: prof, body: { default_timer_seconds: 60, default_points_correct: 1 } })
   assert.equal((await call('GET', '/instructor/settings', { cookie: people.amy })).status, 403)
 })
@@ -1747,7 +1747,12 @@ await test('a student sees their own rank, privately, and only from answers that
   const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
   await open(run.id, { question_ids: [q.id], seconds: 0 })
   for (const [n, i] of [['rk1', 1], ['rk2', 1], ['rk3', 0], ['rk4', 0]]) await call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [q.id]: { index: i } } } })
-  const rank = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.rank
+  const full = async (n) => (await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.rank
+  // the four numbers; where they stand along the class (for the burn bar) is checked separately below
+  const rank = async (n) => {
+    const r = await full(n)
+    return r && { place: r.place, of: r.of, points: r.points, possible: r.possible }
+  }
 
   assert.equal(await rank('rk1'), null, 'nothing has been shown: no rank, which would give away who was right')
   await call('POST', `/instructor/runs/${run.id}/close`, { cookie: prof, body: {} })
@@ -1761,7 +1766,12 @@ await test('a student sees their own rank, privately, and only from answers that
   // private: what a student receives holds nobody else's points
   const mine = JSON.stringify((await call('GET', `/runs/${run.id}/state`, { cookie: w.rk3 })).data)
   assert.ok(!mine.includes('"place":1'), "another student's place is nowhere in it")
-  assert.deepEqual(Object.keys((await call('GET', `/runs/${run.id}/state`, { cookie: w.rk3 })).data.rank).sort(), ['of', 'place', 'points', 'possible'])
+  assert.deepEqual(Object.keys((await call('GET', `/runs/${run.id}/state`, { cookie: w.rk3 })).data.rank).sort(), ['me', 'of', 'place', 'points', 'possible', 'spread'])
+  // for the burn bar: 0 is furthest back, 1 is out in front, and the class's spread carries no names
+  const lead = await full('rk1')
+  const back = await full('rk3')
+  assert.deepEqual([lead.me, back.me], [1, 0])
+  assert.deepEqual(lead.spread, [0, 0, 1, 1])
 
   // the instructor can turn it off for everyone
   await call('PUT', '/instructor/settings', { cookie: prof, body: { show_rank: false } })
@@ -2065,6 +2075,51 @@ await test('the vibe check: required right after checking in, enforced by the se
   assert.deepEqual(m[0].slice(-2), ['Vibe', 'Vibe note'])
   assert.deepEqual(m.find((r) => r[1] === 'vb1').slice(-2), ['Not great', NOTE])
   assert.deepEqual(m.find((r) => r[1] === 'vb3').slice(-2), ['', ''])
+})
+
+await test('locking in, reactions, and game mode', async () => {
+  resetRateLimits()
+  const sec = (await call('POST', '/instructor/sections', { cookie: prof, body: { name: 'Game section' } })).data.section
+  const w = {}
+  for (const [n, ip] of [['gm1', '10.50.0.1'], ['gm2', '10.50.0.2']]) {
+    w[n] = await signIn(`${n}@pitt.edu`, ip)
+    await call('PATCH', '/me', { cookie: w[n], body: { section_ids: [sec.id] } })
+  }
+  const sid = (await call('POST', '/instructor/sessions', { cookie: prof, body: { title: 'Game', mode: 'live' } })).data.session.id
+  const q = (await add(sid, { kind: 'mc', prompt: 'Pick', choices: ['a', 'b'], correct: { index: 1 } })).data.question
+  const run = (await call('POST', `/instructor/sessions/${sid}/runs`, { cookie: prof, body: { section_id: sec.id } })).data.run
+  await open(run.id, { question_ids: [q.id], seconds: 0 })
+  const send = (n, answer, extra = {}) => call('POST', `/runs/${run.id}/answers`, { cookie: w[n], body: { answers: { [q.id]: answer }, ...extra } })
+  const mine = async (n) => Object.values((await call('GET', `/runs/${run.id}/state`, { cookie: w[n] })).data.responses)[0]
+
+  // lock in: the answer stays, can't be changed, but how sure they are still can be
+  assert.equal((await send('gm1', { index: 0 })).status, 200)
+  assert.equal((await send('gm1', { index: 0 }, { locks: { [q.id]: true } })).data.results[q.id].locked, true)
+  assert.match((await send('gm1', { index: 1 })).data.errors[q.id], /locked in your answer/)
+  assert.equal((await send('gm1', { index: 0 }, { confidences: { [q.id]: 'lost' } })).data.results[q.id].confidence, 'lost')
+  assert.deepEqual([(await mine('gm1')).locked, (await mine('gm1')).answer.index], [true, 0])
+  assert.equal((await send('gm2', { index: 1 })).status, 200)
+  assert.equal((await mine('gm2')).locked, false, 'others are not affected')
+
+  // reactions: one of five emoji, and not in a flood
+  assert.equal((await call('POST', `/runs/${run.id}/react`, { cookie: w.gm1, body: { emoji: '🔥' } })).status, 200)
+  assert.equal((await call('POST', `/runs/${run.id}/react`, { cookie: w.gm1, body: { emoji: '💩' } })).status, 400)
+  let last
+  for (let i = 0; i < 11; i++) last = await call('POST', `/runs/${run.id}/react`, { cookie: w.gm2, body: { emoji: '❤️' } })
+  assert.equal(last.status, 429)
+
+  // game mode: 1000 points a question, split by the weight; turning it off puts the old defaults back
+  const put = (body) => call('PUT', '/instructor/settings', { cookie: prof, body })
+  assert.equal((await put({ game_participation_percent: 101 })).status, 400)
+  const on = (await put({ game_mode: true, game_participation_percent: 40 })).data.settings
+  assert.deepEqual([on.default_points_participation, on.default_points_correct], [400, 600])
+  assert.equal((await put({ game_mode: true, game_participation_percent: 50, apply_to_existing: true })).data.settings.default_points_correct, 500)
+  const [wrong, right] = [await mine('gm1'), await mine('gm2')]
+  assert.deepEqual([wrong.score, right.score], [500, 1000], 'every question and every answer was re-marked, 500 + 500')
+  assert.equal(wrong.locked, true, 'and the lock and the confidence survived the re-marking')
+  assert.equal(wrong.confidence, 'lost')
+  const off = (await put({ game_mode: false })).data.settings
+  assert.deepEqual([off.game_mode, off.default_points_participation, off.default_points_correct], [0, 1, 1])
 })
 
 await test('the class code signs new students in on day one, and can never be used to become someone else', async () => {

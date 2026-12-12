@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import { QRCodeSVG } from 'qrcode.react'
@@ -10,6 +10,7 @@ import SimProblem from '@/components/sim/SimProblem'
 import { api } from '@/lib/api'
 import { nextStep, projectorShows, stepRequest } from '@/lib/classFlow'
 import { KIND_LABELS, formatKey, formatNumber, isSim, matchesKey, percent, pointsLabel } from '@/lib/format'
+import { ReactionLayer } from '@/components/Reactions'
 import { useLive } from '@/lib/useLive'
 import { useNextStepKeys } from '@/lib/useNextStepKeys'
 import { useProfile } from '@/lib/useProfile'
@@ -37,7 +38,8 @@ export default function PresentPage() {
     setData(d)
   }, [runId, clock])
 
-  useLive(load, { channels: [`run:${runId}`], enabled: isInstructor, pollMs: 5000 })
+  const reactions = useRef(null)
+  useLive(load, { channels: [`run:${runId}`], enabled: isInstructor, pollMs: 5000, onReaction: (list) => reactions.current?.burst(list) })
 
   // While attendance is open, make a new code on the schedule the instructor chose.
   const attendanceOpen = Boolean(data?.run.attendance_open)
@@ -228,6 +230,7 @@ export default function PresentPage() {
   const showControls = run.status === 'live'
   return (
     <div className="stage">
+      <ReactionLayer ref={reactions} />
       <div className="stage-body">{body}</div>
 
       <footer className="stage-foot">

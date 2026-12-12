@@ -301,7 +301,7 @@ await t('a stale result (a newer answer was already saved) still counts as settl
   p.script.push(() => ({ results: { q1: { submitted_at: 'T', stale: true } }, errors: {} }))
   p.q.submit({ q1: { index: 1 } })
   await p.settle()
-  assert.deepEqual(p.state('q1'), { state: 'saved', savedAt: 'T', stale: true, confidence: null })
+  assert.deepEqual(p.state('q1'), { state: 'saved', savedAt: 'T', stale: true, confidence: null, locked: false })
   assert.equal(p.snap().pending, 0)
 })
 

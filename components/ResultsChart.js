@@ -8,7 +8,7 @@ const LETTERS = 'ABCDEFGH'
 // The results of one question, drawn as bars in whatever style the person chose (it uses the same bar
 // classes as the projector, so the style settings apply). Once the answer is shown, the right
 // answer is highlighted green and the rest fade back.
-export default function ResultsChart({ q, results, keyData, onHide }) {
+export default function ResultsChart({ q, results, keyData, onHide, columns = false }) {
   if (!results) return null
   const revealed = Boolean(keyData)
   const total = results.total || 0
@@ -53,6 +53,31 @@ export default function ResultsChart({ q, results, keyData, onHide }) {
   }
   // bars for parts are measured against everyone who answered (100% = all of them got that part right)
   const max = results.parts ? results.partsTotal || 0 : rows.reduce((m, r) => Math.max(m, r.n), 0)
+
+  // Columns: multiple choice and accounting problems stand up from the floor, one bar after another, and when the answer is
+  // shown the right one pops in green while the rest fade.
+  if (columns && (q.kind === 'mc' || 'full' in results)) {
+    const problem = q.kind !== 'mc'
+    return (
+      <div className="results">
+        <div className={`vbars ${problem ? 'vbars-problem' : ''}`} role="img" aria-label="How the class answered">
+          {rows.map((r, i) => (
+            <div key={r.key} className={`vbar vbar-${problem ? r.key : i} ${r.right ? 'vbar-correct' : ''} ${revealed && !r.right ? 'vbar-dim' : ''}`} style={{ '--h': `${max ? Math.max((r.n / max) * 100, r.n ? 4 : 0) : 0}%`, '--i': i }}>
+              <span className="vbar-track">
+                <span className="vbar-fill">
+                  <span className="vbar-count">{r.n}</span>
+                </span>
+              </span>
+              {(r.right || r.mark) && <span className="vbar-mark">{r.right ? <Icon name="check" label="Correct" /> : r.mark}</span>}
+              {problem && <span className="vbar-label">{r.label}</span>}
+            </div>
+          ))}
+        </div>
+        <p className="vbars-total">{total} {total === 1 ? 'answer' : 'answers'}</p>
+        <Feelings counts={results.confidence} />
+      </div>
+    )
+  }
 
   return (
     <div className="results">

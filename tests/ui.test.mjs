@@ -428,7 +428,7 @@ t('the student’s answer screen: scenario story, prompt, the problem, and a sub
   assert.match(html, /Stage 1/)
   assert.match(html, /Journal entry/)
   assert.match(html, /<fieldset class="je"/)
-  assert.match(html, /Submit answer/)
+  assert.doesNotMatch(html, /Submit answer/, 'accounting problems are saved as they are typed, so there is nothing to submit')
   assert.match(html, /1 \+ 1 pts/) // points, in short form (a full sentence costs a line on a phone)
 })
 
@@ -447,7 +447,7 @@ t('a quiz shows the story once, then every question', () => {
   assert.equal(count(html, /class="scenario-card"/g), 1, 'the shared story is not repeated')
   assert.equal(count(html, /Question \d of 3/g), 3)
   assert.match(html, /0\/3 answered/)
-  assert.match(html, /Submit my answers/)
+  assert.doesNotMatch(html, /Submit my answers/, 'a quiz made only of accounting problems saves as people type, so there is nothing to submit')
 })
 
 t('a saved answer is shown back to the student', () => {
@@ -603,17 +603,17 @@ t('an answer that could not be sent shows a warning, a retry button, and a butto
   const html = h(e(U.AnswerForm, props))
   assert.match(html, /Not saved yet\./)
   assert.match(html, /Try again now/)
-  assert.match(html, /Try sending again/)
   assert.doesNotMatch(html, /Update answer|Submit answer/)
   // once it is saved and nothing has changed, the button says so instead of inviting another tap
   const fine = h(e(U.AnswerForm, answerFormProps(parsed, 0, {}, { [view.id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z' } })))
-  // once it is saved and nothing has changed, Submit moves over (and is idle) to make room for how sure they are
-  assert.match(fine, /class="btn btn-compact" disabled=""[^>]*aria-label="Update answer"/)
+  // once it is saved, the student can lock it in or say how sure they are; there is no Submit for these
+  assert.match(fine, /aria-label="Lock in answer"/)
   assert.match(fine, /Got it!/)
   assert.match(fine, /I’m lost/)
   assert.match(fine, /Saved at/)
-  // and before anything has been sent it is plainly a Submit button
-  assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
+  assert.doesNotMatch(fine, /Update answer/)
+  // and before anything has been entered there is no bar at all
+  assert.doesNotMatch(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /sticky-bar/)
 })
 
 t('in a quiz, the summary says how many answers have not reached the server', () => {
@@ -938,7 +938,7 @@ const nowProps = (o = {}) => ({
   onStep() {}, onExtend() {}, onAskAgain() {}, onToggleProjector() {}, onShowCode() {}, onEnd() {}, onHideResponse() {},
   ...o,
 })
-const stageOf = (id, o = {}) => ({ focus: { id, results: { total: 6, correct: 4, by_choice: { 0: 1, 1: 4, 2: 1 }, top: [], confidence: { got: 3, lost: 2 } }, key: null, explanation: null, sim: null, ...o } })
+const stageOf = (id, o = {}) => ({ focus: { id, revealed: false, results: { total: 6, correct: 4, by_choice: { 0: 1, 1: 4, 2: 1 }, top: [], confidence: { got: 3, lost: 2 } }, key: null, explanation: null, sim: null, ...o } })
 
 t('before anything is asked, the action window offers one button: ask question 1', () => {
   const html = h(e(U.NowCard, nowProps()))
@@ -948,7 +948,7 @@ t('before anything is asked, the action window offers one button: ask question 1
   assert.doesNotMatch(html, /Show results chart|On the projector/, 'no wordy projector talk')
 })
 
-t('while a question is open it shows the live chart, how many have answered, the timer, and a button to close it', () => {
+t('while a question is open it shows the question and its solution on the left and the responses as bars on the right', () => {
   const props = nowProps({
     run: { ...nowProps().run, focus_question_id: 'a' },
     questions: [mkQ('a', { status: 'open', closes_at: Date.now() + 45000, opened_at: new Date().toISOString() }), mkQ('b'), mkQ('c')],
@@ -957,37 +957,41 @@ t('while a question is open it shows the live chart, how many have answered, the
   })
   const html = h(e(U.NowCard, props))
   assert.match(html, /Q1<small>\/3<\/small>/)
-  assert.match(html, /Prompt a/)
-  assert.match(html, /6\/24/, 'answered out of checked in')
-  assert.match(html, /Wages Expense/)
-  assert.equal(count(html, /class="tally-row/g), 3, 'one bar per choice, filling as answers arrive')
-  assert.match(html, /tally-count">4<span class="tally-pct"> 67%/)
-  assert.doesNotMatch(html, /tally-correct/, 'nothing is highlighted before the answer is shown')
+  assert.match(html, /class="now-split"/)
+  assert.ok(html.indexOf('now-left') < html.indexOf('Prompt a') && html.indexOf('Prompt a') < html.indexOf('now-right'), 'the question is in the left part')
+  assert.match(html, /Solution \(students can’t see it yet\)/, 'the instructor has the solution from the start')
+  assert.equal(count(html, /<li class="[^"]*">\s*<span class="solution-letter"/g), 3, 'every choice is listed')
+  assert.equal(count(html, /class="is-right"/g), 1, 'with the right one picked out')
+  assert.equal(count(html, /class="vbar vbar-\d/g), 3, 'one standing bar per choice')
+  assert.match(html, /vbar-count">4</)
+  assert.doesNotMatch(html, /vbar-correct/, 'nothing is highlighted on the chart before the answer is shown')
+  assert.doesNotMatch(html, /now-count/, 'the counts live in the page header now')
   assert.match(html, /Close/)
   assert.match(html, /Add 30 seconds/)
   assert.match(html, /How sure students are/, 'and how many said Got it / I\'m lost')
 })
 
-t('once the answer is shown, the right bar is highlighted, the rest fade, and the explanation appears', () => {
+t('once the answer is shown, the right bar pops in green, the rest fade, the solution lights up, and the explanation appears', () => {
   const props = nowProps({
     run: { ...nowProps().run, focus_question_id: 'a' },
     questions: [mkQ('a', { status: 'closed', reveal: true }), mkQ('b'), mkQ('c')],
-    stage: stageOf('a', { key: { index: 1 }, explanation: 'Wages are an expense when earned.' }),
+    stage: stageOf('a', { revealed: true, key: { index: 1 }, explanation: 'Wages are an expense when earned.' }),
   })
   const html = h(e(U.NowCard, props))
-  assert.equal(count(html, /tally-correct/g), 1)
-  assert.match(html, /tally-row tally-correct[^"]*"><span class="tally-mark"><svg[^>]*aria-label="Correct"/)
-  assert.equal(count(html, /tally-dim/g), 2)
-  assert.match(html, /class="answer-line"[^>]*>.*<strong>Wages Expense/s)
+  assert.equal(count(html, /vbar-correct/g), 1)
+  assert.match(html, /vbar-correct[^"]*"[^>]*>.*aria-label="Correct"/s)
+  assert.equal(count(html, /vbar-dim/g), 2)
+  assert.match(html, /class="solution is-shown"/)
+  assert.match(html, /Solution \(students can see it\)/)
   assert.match(html, /Wages are an expense when earned/)
   assert.match(html, /Ask Q2/, 'and the next step is the next question')
 })
 
 t('select-all questions highlight every right choice', () => {
   const q = mkQ('a', { status: 'closed', reveal: true, multi: true, correct: { indexes: [0, 2] } })
-  const html = h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b')], stage: stageOf('a', { key: { indexes: [0, 2] } }) })))
-  assert.equal(count(html, /tally-correct/g), 2)
-  assert.match(html, /<strong>Cash, Wages Payable/)
+  const html = h(e(U.NowCard, nowProps({ run: { ...nowProps().run, focus_question_id: 'a' }, questions: [q, mkQ('b')], stage: stageOf('a', { revealed: true, key: { indexes: [0, 2] } }) })))
+  assert.equal(count(html, /vbar-correct/g), 2)
+  assert.equal(count(html, /class="is-right"/g), 2)
 })
 
 t('the button follows the sequence: close, then show the answer, then the next question', () => {
@@ -1030,7 +1034,7 @@ t('the check-in code can be brought back if a question took the big screen', () 
 })
 
 t('the action window shows how many got each item (or place) right, as bars out of everyone who answered', () => {
-  const q = { ...matchQ, status: 'closed', reveal: true, show_results: false, has_key: true, correct: { map: [1, 2, 0] }, options: [{ i: 0, text: 'Asset' }, { i: 1, text: 'Liability' }, { i: 2, text: 'Revenue' }] }
+  const q = { ...matchQ, status: 'closed', reveal: true, show_results: false, has_key: true, correct: { map: [0, 1, 2] }, options: [{ i: 0, text: 'Asset' }, { i: 1, text: 'Liability' }, { i: 2, text: 'Revenue' }] }
   const stage = { focus: { id: 'qm', key: { map: [0, 1, 2], pairs: [{ item: 'Cash', option: 'Asset' }, { item: 'Accounts Payable', option: 'Liability' }, { item: 'Service Revenue', option: 'Revenue' }] }, explanation: null, sim: null,
     results: { total: 4, correct: 1, confidence: { got: 0, lost: 0 }, by_choice: {}, top: [], partsTotal: 4, parts: [{ label: 'Cash', right: 3 }, { label: 'Accounts Payable', right: 2 }, { label: 'Service Revenue', right: 4 }] } } }
   const html = h(e(U.NowCard, { ...nowProps({ run: { ...nowProps().run, focus_question_id: 'qm' }, questions: [q, mkQ('b')], stage }) }))
@@ -1116,8 +1120,8 @@ t('a one-answer multiple-choice question has no Submit button to forget: a tap s
   assert.match(sent, /I’m lost/)
   assert.doesNotMatch(sent, /Update answer/, 'there is nothing to update with a one-tap question')
   // a number question still needs Submit
-  const parsed = template('statement')
-  assert.match(h(e(U.AnswerForm, answerFormProps(parsed, 0))), /Submit answer/)
+  const numberQ = { id: 'qn', kind: 'numeric', prompt: 'How much?', points_participation: 1, points_correct: 2, points: 3, closes_at: null, status: 'open' }
+  assert.match(h(e(U.AnswerForm, { ...base, questions: [numberQ], queue: fakeQueue({}) })), /Submit answer/)
 })
 
 t('"select all that apply" shows checkboxes, says so, needs Submit, and shows what was ticked', () => {
@@ -1133,28 +1137,37 @@ t('"select all that apply" shows checkboxes, says so, needs Submit, and shows wh
   assert.match(saved, /aria-checked="true"[^>]*><span class="choice-letter"><svg/, 'a ticked choice shows a check')
 })
 
-t('after Submit, the button moves over and "Got it!" and "I\'m lost" appear beside it, showing which is picked', () => {
-  const parsed = template('statement')
-  const { view } = asStudent(parsed, 0)
-  const saved = { [view.id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z', confidence: 'lost' } }
-  const html = h(e(U.AnswerForm, answerFormProps(parsed, 0, {}, saved)))
-  assert.match(html, /class="answer-row"><button class="btn btn-compact"/)
-  assert.match(html, /confidence-lost is-picked"[^>]*aria-pressed="true"/)
-  assert.match(html, /confidence-got "[^>]*aria-pressed="false"/)
+t('after Submit, the button moves over and "Got it!" and "I\'m lost" appear beside it, with a way to lock the answer in', () => {
+  const numberQ = { id: 'qn', kind: 'numeric', prompt: 'How much?', points_participation: 1, points_correct: 2, points: 3, closes_at: null, status: 'open' }
+  const base = { questions: [numberQ], responses: {}, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false }
+  const saved = h(e(U.AnswerForm, { ...base, queue: fakeQueue({ qn: { state: 'saved', savedAt: '2026-12-11T15:02:00Z', confidence: 'lost' } }) }))
+  assert.match(saved, /class="answer-row"><button class="btn btn-compact"/)
+  assert.match(saved, /aria-label="Lock in answer"/)
+  assert.match(saved, /confidence-lost is-picked"[^>]*aria-pressed="true"/)
+  assert.match(saved, /confidence-got "[^>]*aria-pressed="false"/)
   // before anything is sent there is just the one big button
-  const fresh = h(e(U.AnswerForm, answerFormProps(parsed, 0)))
-  assert.doesNotMatch(fresh, /Got it!|btn-compact/)
+  const fresh = h(e(U.AnswerForm, { ...base, queue: fakeQueue({}) }))
+  assert.doesNotMatch(fresh, /Got it!|btn-compact|Lock in/)
   assert.match(fresh, /btn btn-big btn-block/)
 })
 
-t('in a quiz each saved question gets its own two buttons, and the whole quiz has one submit', () => {
+t('a locked-in answer says so, cannot be changed, and offers no way to lock or update', () => {
+  const numberQ = { id: 'qn', kind: 'numeric', prompt: 'How much?', points_participation: 1, points_correct: 2, points: 3, closes_at: null, status: 'open' }
+  const html = h(e(U.AnswerForm, { questions: [numberQ], responses: { qn: { answer: { value: 5 }, submitted_at: '2026-12-11T15:02:00Z', locked: true } }, chart: null, clock: { now: () => Date.now(), sync() {} }, quiz: false, queue: fakeQueue({}) }))
+  assert.match(html, /Locked in\./)
+  assert.match(html, /<input[^>]*disabled=""/, 'the answer box is frozen')
+  assert.doesNotMatch(html, /Lock in answer|Update answer/)
+  assert.match(html, /Got it!/, 'how sure they are can still be said')
+})
+
+t('in a quiz each saved question gets its own two buttons (and a quiz of accounting problems has no submit, since they save as typed)', () => {
   const parsed = template('scenario')
   const qs = [0, 1, 2].map((i) => asStudent(parsed, i).view)
   const props = { ...answerFormProps(parsed, 0), questions: qs, quiz: true, queue: fakeQueue({ [qs[0].id]: { state: 'saved', savedAt: '2026-12-11T15:02:00Z', confidence: 'got' } }) }
   const html = h(e(U.AnswerForm, props))
   assert.equal(count(html, /Got it!/g), 1, 'only the saved one')
   assert.match(html, /confidence-got is-picked/)
-  assert.equal(count(html, /btn-big btn-block/g), 1)
+  assert.equal(count(html, /btn-big btn-block/g), 0)
 })
 
 t('the answer review used in class still reads the same after being shared', () => {

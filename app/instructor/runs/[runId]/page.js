@@ -1,13 +1,15 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
+import { QRCodeSVG } from 'qrcode.react'
 import TopBar from '@/components/TopBar'
 import Countdown from '@/components/Countdown'
 import Icon from '@/components/Icon'
 import NowCard from '@/components/NowCard'
 import VibePanel from '@/components/VibePanel'
+import { ReactionLayer } from '@/components/Reactions'
 import { InstructorWall } from '@/components/Wall'
 import { api } from '@/lib/api'
 import { nextStep, stepRequest } from '@/lib/classFlow'
@@ -43,7 +45,8 @@ export default function RunControl() {
     }
   }, [runId, clock])
 
-  useLive(load, { channels: [`run:${runId}`], enabled: isInstructor, pollMs: 5000 })
+  const reactions = useRef(null)
+  useLive(load, { channels: [`run:${runId}`], enabled: isInstructor, pollMs: 5000, onReaction: (list) => reactions.current?.burst(list) })
 
   // Every button goes through here: run it, show any error, refresh.
   async function act(fn) {
@@ -102,6 +105,11 @@ export default function RunControl() {
   const isQuiz = run.mode === 'quiz'
   const open = questions.filter((q) => q.status === 'open')
   const anyAsked = questions.some((q) => q.status !== 'pending')
+  // answers in for the question being asked now (or the one on screen)
+  const nowQ = open[open.length - 1] || questions.find((q) => q.id === run.focus_question_id)
+  const answersIn = nowQ ? summary.counts[nowQ.id] || 0 : 0
+  // the class site: the page students open (class.pittaccounting.com in production)
+  const siteUrl = typeof window !== 'undefined' ? window.location.origin : ''
 
   const quizDefaultSeconds = questions.reduce((s, q) => s + (q.timer_seconds ?? settings.default_timer_seconds), 0)
   const quizDefaultMinutes = Math.round((quizDefaultSeconds / 60) * 10) / 10
@@ -126,22 +134,35 @@ export default function RunControl() {
       <TopBar profile={profile} />
       <main className="wrap stack-lg control">
         <header className="control-bar">
-          <div className="control-id">
-            <span className={`chip ${live ? 'chip-live' : 'chip-ended'}`}>{live ? 'Live' : 'Ended'}</span>
-            {isQuiz && <span className="chip chip-quiz">Quiz</span>}
-            <strong>{run.section.name}</strong>
-            <span className="muted control-title">{run.title}</span>
+          <div className="control-left">
+            <div className="control-id">
+              <span className={`chip ${live ? 'chip-live' : 'chip-ended'}`}>{live ? 'Live' : 'Ended'}</span>
+              {isQuiz && <span className="chip chip-quiz">Quiz</span>}
+              <span className="muted">{run.section.name}</span>
+            </div>
+            <h1 className="control-session">{run.title}</h1>
+            <div className="control-tools">
+              <a className="btn btn-secondary btn-small btn-icon" href={`/present/${run.id}`} target="_blank" rel="noopener noreferrer" title="Projector view" aria-label="Projector view">
+                <Icon name="expand" />
+              </a>
+              <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}`} title="Edit questions" aria-label="Edit questions">
+                <Icon name="pen" />
+              </Link>
+              <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}/grades`} title="Grades" aria-label="Grades">
+                <Icon name="table-list" />
+              </Link>
+            </div>
           </div>
-          <div className="control-tools">
-            <a className="btn btn-secondary btn-small btn-icon" href={`/present/${run.id}`} target="_blank" rel="noopener noreferrer" title="Projector view" aria-label="Projector view">
-              <Icon name="expand" />
-            </a>
-            <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}`} title="Edit questions" aria-label="Edit questions">
-              <Icon name="pen" />
-            </Link>
-            <Link className="btn btn-secondary btn-small btn-icon" href={`/instructor/${run.session_id}/grades`} title="Grades" aria-label="Grades">
-              <Icon name="table-list" />
-            </Link>
+          <div className="control-right">
+            <span className="control-stat" title="Students here">
+              <Icon name="users" label="Students here" /> <strong>{summary.attendance > 0 ? summary.attendance : summary.students_answered}</strong>
+            </span>
+            <span className="control-stat" title="Answers in for this question">
+              <Icon name="check" label="Answers in" /> <strong>{answersIn}</strong>
+            </span>
+            <span className="control-qr" title="Scan to open the class site">
+              <QRCodeSVG value={siteUrl} size={76} marginSize={0} />
+            </span>
           </div>
         </header>
 
@@ -265,6 +286,7 @@ export default function RunControl() {
             </button>
           </div>
         )}
+        <ReactionLayer ref={reactions} />
       </main>
     </>
   )

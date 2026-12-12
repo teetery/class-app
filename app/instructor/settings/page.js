@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import ActivationCard from '@/components/ActivationCard'
 import EmailCheck from '@/components/EmailCheck'
+import GameMode from '@/components/GameMode'
 import TopBar from '@/components/TopBar'
 import { api } from '@/lib/api'
 import { parseNumeric } from '@/lib/format'
@@ -121,6 +122,8 @@ export default function InstructorSettings() {
       <TopBar profile={profile} />
       <main className="wrap wrap-narrow stack-lg">
         <h1 className="page-title">Instructor settings</h1>
+
+        <GameMode onSaved={() => setTimeout(() => window.location.reload(), 900)} />
 
         <form className="card stack" onSubmit={saveDefaults}>
           <div>
